@@ -55,8 +55,11 @@ function ScheduleFields({start,end,onStart,onEnd}) {
     <AdminField label="End date and time (PHT)" name="end" type="datetime-local" required value={end} onChange={onEnd}/></>;
 }
 function PasswordChecklist({value}) {
-  return <ul className="password-checklist" aria-label="Password requirements">{passwordRules.map(([label,test])=>
-    <li key={label}>{test(value) ? "✓" : "○"} {label}</li>)}</ul>;
+  return <ul className="password-checklist" aria-label="Password requirements">{passwordRules.map(([label,test])=>{
+    const met=test(value);
+    return <li key={label} data-met={met}><span className="password-requirement-icon" aria-hidden="true">{met ? "✓" : ""}</span>
+      <span>{label}<span className="visually-hidden">{met ? " (met)" : " (not met)"}</span></span></li>;
+  })}</ul>;
 }
 function SignupForm({className,onBack,onCreate,invite}) {
   const [fields,setFields]=React.useState({first:"",middle:"",last:"",lrn:"",email:invite?.email || "",password:""});
@@ -122,13 +125,18 @@ function SignupForm({className,onBack,onCreate,invite}) {
           {submitTried && !recoveryPattern.test(item.answer.trim()) && <small className="assessment-error">Enter 1–99 letters and spaces.</small>}
         </div>)}
       </fieldset>
-      <AdminButton tone="soft" onClick={()=>{
-        terms.current.showModal();
-        const copy=termsCopy.current;
-        if(copy.scrollHeight<=copy.clientHeight+2)setReadEnd(true);
-      }}>Read Terms and Privacy Notice</AdminButton>
-      <label><input type="checkbox" checked={accepted} disabled={!reviewed} onChange={event=>setAccepted(event.target.checked)}/> I agree to the Terms and Privacy Notice</label>
-      {submitTried && !accepted && <small className="assessment-error">Read and accept the notice to continue.</small>}
+      <div className="signup-consent">
+        <AdminButton tone="soft" aria-haspopup="dialog" onClick={()=>{
+          terms.current.showModal();
+          const copy=termsCopy.current;
+          if(copy.scrollHeight<=copy.clientHeight+2)setReadEnd(true);
+        }}>Read Terms and Privacy Notice</AdminButton>
+        <label className="spec-choice"><input type="checkbox" checked={accepted} disabled={!reviewed} aria-describedby={reviewed ? undefined : "signup-consent-help"} onChange={event=>setAccepted(event.target.checked)}/>
+          <span>I agree to the Terms and Privacy Notice</span>
+        </label>
+        {!reviewed && <small id="signup-consent-help">Read the notice to enable this checkbox.</small>}
+        {submitTried && !accepted && <small className="assessment-error" role="alert">Accept the notice to continue.</small>}
+      </div>
       {error && <p className="assessment-error" role="alert">{error}</p>}
       <AdminButton tone="primary" type="submit" disabled={busy}>{invite ? "Create staff account" : "Create student account"}</AdminButton>
     </form>
@@ -197,13 +205,13 @@ function IssueForm({onClose,onSubmit}) {
     if(!summary || !description) {setError("Enter a summary and description.");return;}
     onSubmit({kind:data.get("kind"),summary,description,rating:data.get("rating"),device:navigator.userAgent});
   }}>
-    <h2 id="issue-title">Report an issue</h2>
+    <h2 className="dialog-title" id="issue-title">Report an issue</h2>
     <AdminField label="Category"><select name="kind"><option>Technical issue</option><option>Assessment error</option><option>Feedback</option></select></AdminField>
     <AdminField label="Summary" name="summary" maxLength={99} required pattern=".*\S.*"/>
     <AdminField label="Description"><textarea name="description" maxLength={500} required/></AdminField>
     <AdminField label="Usability rating (optional)"><select name="rating"><option value="">Choose a rating</option>{[1,2,3,4,5].map(rating=><option key={rating}>{rating}</option>)}</select></AdminField>
     {error && <p className="assessment-error" role="alert">{error}</p>}
-    <div className="admin-buttons"><AdminButton onClick={onClose}>Cancel</AdminButton><AdminButton type="submit" tone="primary">Send report</AdminButton></div>
+    <div className="admin-buttons"><AdminButton tone="soft" onClick={onClose}>Cancel</AdminButton><AdminButton type="submit" tone="primary">Send report</AdminButton></div>
   </form>;
 }
 
@@ -254,9 +262,9 @@ function QuestionAnswerEditor({question,update}) {
   if(question.kind==="text") return <AdminField label="Accepted answer" required pattern=".*\S.*" value={question.answer} onChange={event=>update({answer:event.target.value})}/>;
   return <div className="assessment-question-fields">
     {question.choices.map((choice,index)=>question.kind!=="boolean" && <AdminField key={index} label={"Option "+assessmentChoices[index]} required pattern=".*\S.*" value={choice} onChange={event=>update({choices:question.choices.map((value,i)=>i===index ? event.target.value : value)})}/>)}
-    {question.kind==="multiple" ? <fieldset><legend>Correct options</legend>{question.choices.map((choice,index)=>{
+    {question.kind==="multiple" ? <fieldset className="assessment-correct-options"><legend>Correct options</legend>{question.choices.map((choice,index)=>{
       const letter=assessmentChoices[index];
-      return <label className="spec-choice" key={letter}><input type="checkbox" checked={question.answer.includes(letter)} onChange={event=>update({answer:event.target.checked ? [...question.answer,letter] : question.answer.filter(value=>value!==letter)})}/> {letter}{choice && " · "+choice}</label>;
+      return <label className="spec-choice" key={letter}><input type="checkbox" checked={question.answer.includes(letter)} onChange={event=>update({answer:event.target.checked ? [...question.answer,letter] : question.answer.filter(value=>value!==letter)})}/> <span>{letter}{choice && " · "+choice}</span></label>;
     })}</fieldset> : <AdminField label="Correct answer"><select required value={question.answer} onChange={event=>update({answer:event.target.value})}>
       <option value="">Select an option</option>{question.choices.map((choice,index)=><option key={index} value={assessmentChoices[index]}>{assessmentChoices[index]}{choice && " · "+choice}</option>)}
     </select></AdminField>}
@@ -308,7 +316,7 @@ function AssessmentAttempt({assessment,onComplete}) {
     <fieldset className="spec-form"><legend>{question.prompt}</legend>
       {question.kind==="text" ? <AdminField label="Your answer" value={value} onChange={event=>respond(event.target.value)}/> : question.options.map(option=><label key={option.value} className="spec-choice">
         <input name={"response-"+question.id} type={question.kind==="multiple" ? "checkbox" : "radio"} checked={Array.isArray(value) ? value.includes(option.value) : value===option.value}
-          onChange={event=>respond(Array.isArray(value) ? event.target.checked ? [...value,option.value] : value.filter(choice=>choice!==option.value) : option.value)}/> {option.label}
+          onChange={event=>respond(Array.isArray(value) ? event.target.checked ? [...value,option.value] : value.filter(choice=>choice!==option.value) : option.value)}/> <span>{option.label}</span>
       </label>)}
     </fieldset>
     <div className="admin-buttons">
@@ -327,19 +335,11 @@ function MaterialDownload({file}) {
   },[file]);
   return <a className="admin-button soft" href={url || undefined} download={file.name}>{file.name}</a>;
 }
-function StudentSchoolwork({catalog,memberships,assessments,materials,results,makeup,clock,onStart,onJoin,onClose}) {
-  const [message,setMessage]=React.useState("");
+function StudentSchoolwork({catalog,memberships,assessments,materials,results,makeup,clock,onStart,showEmpty}) {
   const classes=memberships.filter(index=>["Active","Archived"].includes(classLifecycle(catalog[index],clock)));
-  return <section className="spec-form">
-    <div className="admin-buttons assessment-editor-top"><h2>Class materials and assessments</h2><AdminButton onClick={onClose}>Close</AdminButton></div>
-    <form className="spec-form" onSubmit={event=>{
-      event.preventDefault();
-      const code=new FormData(event.currentTarget).get("code").trim();
-      setMessage(onJoin(code) ? "Class access granted." : "This code is invalid, expired, or already used.");
-    }}><AdminField label="Classroom PIN or makeup token" name="code" required/><AdminButton type="submit" tone="soft">Join class</AdminButton></form>
-    {message && <p role="status">{message}</p>}
-    {!classes.length && <p>Join a class to see its materials and assessments.</p>}
-    {classes.map(index=><AdminCard key={catalog[index][3]}>
+  if(!classes.length)return showEmpty ? <p className="student-class-work">Join a class to see its materials and assessments.</p> : null;
+  return <section className="spec-form student-class-work" aria-label="Published class work">
+    {classes.map(index=><section key={catalog[index][3]} className="spec-form student-class-work-card">
       <h3>{classTitle(catalog[index])}</h3>
       {materials.filter(item=>item.subject===index && item.visible && item.files?.length).map(item=><div className="spec-form" key={item.title}>
         <strong>{item.title}</strong>{item.description && <p>{item.description}</p>}
@@ -355,7 +355,7 @@ function StudentSchoolwork({catalog,memberships,assessments,materials,results,ma
             <AdminButton tone="primary" disabled={!active} onClick={()=>onStart(item)}>{active ? "Start assessment" : clock<scheduleTime(item.start) ? "Scheduled" : "Closed"}</AdminButton>}
         </div>;
       })}
-    </AdminCard>)}
+    </section>)}
   </section>;
 }
 

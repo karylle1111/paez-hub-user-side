@@ -71,6 +71,15 @@ function DesignNode({ tag, props, slots }) {
   const { page, action, seconds, answer, flag, confirmed, examResult, cleared, unread, filter } = state;
   const id=props["data-node-id"];
   const name=props["data-name"];
+  if(id==="264:440") {
+    return React.createElement(tag,props,
+      ...(!state.studentAccount ? React.Children.toArray(slots) : []),
+      state.schoolwork);
+  }
+  if(page===CLASSES && id==="264:438") slots=state.enrolledCount+" ENROLLED";
+  if(["264:263","264:401","264:486","264:647","264:767","264:1614"].includes(id)) {
+    return <button type="button" className="student-report-button" aria-haspopup="dialog" onClick={state.openReport}>Report</button>;
+  }
   if(name==="Connection status" || ["264:263","264:401","264:486","264:647","264:767","264:1787","264:1844","264:1885","264:1951"].includes(id)) return null;
   if(id==="264:117") return <SignupForm className={props.className} onBack={()=>action("264:118")} onCreate={state.completeSignup}/>;
   if(name==="dark simplified w/ bg" && page!==START && page!==SIGNUP){
@@ -114,6 +123,11 @@ function DesignNode({ tag, props, slots }) {
   if(id==="264:1005") slots="Demo examination code: MIDTERM-DIT34";
   const remaining = Math.floor(seconds/60)+":"+String(seconds%60).padStart(2,"0")+" remaining";
   if(page==="264:1612"){
+    if(id==="264:1617") props={...props,"aria-label":unread+" unread notifications"};
+    if(id==="264:1619") {
+      if(!unread)return null;
+      slots=String(unread);
+    }
     if(id==="264:1650"&&(cleared||(filter==="unread"&&!unread))) return <div className="notification-empty">No {filter==="unread"?"unread ":""}notifications</div>;
     if(id==="264:1700"&&(cleared||filter==="unread")) return null;
     if(id==="264:1646"||id==="264:1653") slots=id==="264:1646"?String(unread):unread+" unread";
@@ -482,6 +496,7 @@ function Shell() {
       if(actor || code.toUpperCase()!=="PRECAL-101") {
         if(!joinWithCode(code)){setNotice("Enter a valid, active classroom code.");return;}
         setNotice("Joined "+classTitle(catalog[accessCodes[code.toUpperCase()].subject])+".");
+        if(page!==CLASSES){setArchived(false);setPage(CLASSES);window.scrollTo(0,0);}
         return;
       }
     }
@@ -548,10 +563,25 @@ function Shell() {
     setResults(items=>({...items,[studentKey]:{...items[studentKey],[attempt.id]:result}}));
     log("Submitted assessment",attempt.title);
     setAttempt(null);
+    setUtility(null);
   }
   const signedInAccount=staffAccounts[actor];
   const studentAccount=signedInAccount?.role==="Student" ? {name:signedInAccount.name,lrn:signedInAccount.lrn,email:actor} : null;
-  const context={page,action,role,signIn,signupDetails,completeSignup,studentAccount,
+  const schoolwork=page===CLASSES ? <StudentSchoolwork catalog={catalog}
+    memberships={studentAccount ? studentClasses : studentClasses.filter(index=>index!==0 ||
+      assessments.some(item=>item.subject===index && item.state==="Published") ||
+      materials.some(item=>item.subject===index && item.visible && item.files?.length))}
+    assessments={assessments} materials={materials} makeup={makeupWindows[studentKey] || {}}
+    results={results[studentKey] || {}} clock={clock} showEmpty={Boolean(studentAccount)} onStart={item=>{
+      const now=Date.now();
+      const closing=Math.max(scheduleTime(item.end),makeupWindows[studentKey]?.[item.subject] || 0);
+      if(now>=scheduleTime(item.start) && now<closing && classLifecycle(catalog[item.subject])==="Active"){
+        setAttempt({...item,closing});
+        setUtility("assessment");
+      }
+    }}/> : null;
+  const enrolledCount=studentClasses.filter(index=>["Active","Archived"].includes(classLifecycle(catalog[index],clock))).length;
+  const context={page,action,role,signIn,signupDetails,completeSignup,studentAccount,schoolwork,enrolledCount,openReport:()=>setUtility("issue"),
     openStaffWorkspace:()=>{setActor("");if(role==="Student")navigate(HOME);else openStaffWorkspace();},
     openStaffInvite:()=>navigate(STAFF_SETUP),openStaffAccess:()=>setModal("staff"),goHome:()=>navigate(HOME),seconds,answer,flag,confirmed,examResult,cleared,unread,filter,worksheets,setWorksheets};
   function requestSignOut() {
@@ -584,10 +614,6 @@ function Shell() {
           <Screen key={page===START ? role : page}/>}
         {isAccountAccess && <DesktopBrand role={page===START ? role : page===STAFF_SETUP ? "Staff" : "Student"}/>}
       </main>
-      {isWorkspace && ![EXAM,EXAM_REVIEW].includes(page) && <div className="spec-student-tools">
-        <AdminButton tone="soft" onClick={()=>setUtility("schoolwork")}>Class materials &amp; assessments</AdminButton>
-        <AdminButton tone="soft" onClick={()=>setUtility("issue")}>Report an issue</AdminButton>
-      </div>}
     </div>
     <dialog className={`portal-dialog${modal==="staff" ? " staff-dialog" : ""}`} ref={dialog} onCancel={()=>setModal(null)}
       aria-label={modal==="staff" ? undefined : "Portal dialog"}
@@ -631,18 +657,14 @@ function Shell() {
       staffSession==="Superadmin" ? <SuperadminPortal sync={sync} setSync={setSync} onSyncPending={syncPendingRecords}
         onCreateInvite={createStaffInvite} onRequestLogout={requestSignOut}
         governance={{catalog,setCatalog,memberships,accounts:staffAccounts,setAccounts:setStaffAccounts,reports,setReports,logs,log,clock,actor,verifyActor,assessments,results,backupSnapshots,previewBackup}}/> : studentPortal}
-    <dialog className="admin-dialog spec-utility" ref={utilityDialog} aria-label={utility==="issue" ? "Report an issue" : "Class materials and assessments"} onCancel={event=>{
+    <dialog className={`admin-dialog spec-utility${utility==="issue" ? " report-dialog" : ""}`} ref={utilityDialog}
+      aria-labelledby={utility==="issue" ? "issue-title" : undefined}
+      aria-label={utility==="assessment" ? "Assessment attempt" : undefined} onCancel={event=>{
       if(attempt)event.preventDefault();
       else setUtility(null);
     }}>
       {utility==="issue" && <IssueForm onClose={()=>setUtility(null)} onSubmit={submitIssue}/>}
-      {utility==="schoolwork" && (attempt ? <AssessmentAttempt key={attempt.id} assessment={attempt} onComplete={finishAssessment}/> :
-        <StudentSchoolwork catalog={catalog} memberships={studentClasses} assessments={assessments} materials={materials} makeup={makeupWindows[studentKey] || {}}
-          results={results[studentKey] || {}} clock={clock} onStart={item=>{
-            const now=Date.now();
-            const closing=Math.max(scheduleTime(item.end), makeupWindows[studentKey]?.[item.subject] || 0);
-            if(now>=scheduleTime(item.start) && now<closing && classLifecycle(catalog[item.subject])==="Active")setAttempt({...item,closing});
-          }} onJoin={joinWithCode} onClose={()=>setUtility(null)}/>)}
+      {utility==="assessment" && attempt && <AssessmentAttempt key={attempt.id} assessment={attempt} onComplete={finishAssessment}/>}
     </dialog>
     {notice&&<div className="portal-status" role="status">{notice}</div>}
     <SignOutDialog open={confirmSignOut} onCancel={()=>setConfirmSignOut(false)} onConfirm={signOut}/>

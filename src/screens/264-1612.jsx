@@ -1,4 +1,3 @@
-const imgConnectedIndicator = "./assets/9623175e-0e25-4462-8e71-6da39bee99de.svg";
 const imgBell = "./assets/ebcbd3d0-495a-4a88-8bba-860518bba408.svg";
 const imgGroup17 = "./assets/591f5991-8e9e-41c0-8a64-967d62ad65e9.svg";
 const imgMessageSquare = "./assets/5c0995ea-3e14-4507-86cc-37e2b395e61c.svg";
@@ -16,28 +15,15 @@ export default function NotificationsPagePolished() {
   return (
     <div className="screen-264-1612-notifications-page-polished" data-node-id="264:1612" data-name="Notifications page · Polished">
       <div className="screen-264-1612-header" data-node-id="264:1613" data-name="Header">
-        <div className="screen-264-1612-connection-status" data-node-id="264:1614" data-name="Connection status">
-          <div aria-hidden className="screen-264-1612-div" />
-          <div className="screen-264-1612-connected-indicator" data-node-id="264:1615" data-name="Connected indicator">
-            <div className="screen-264-1612-div-2">
-              <img alt="" className="screen-264-1612-img" src={imgConnectedIndicator} />
-            </div>
-          </div>
-          <p className="screen-264-1612-p" data-node-id="264:1616">
-            Hub Connected
-          </p>
-          <div className="screen-264-1612-div-3" />
-        </div>
-        <button className="screen-264-1612-notifications-button" data-node-id="264:1617" data-name="Notifications button">
+        <div data-node-id="264:1614" data-name="Report"/>
+        <div className="screen-264-1612-notifications-button" data-node-id="264:1617" data-name="Notification Button" role="img">
           <div className="screen-264-1612-bell" data-node-id="264:1618" data-name="Bell">
-            <div className="screen-264-1612-div-4">
-              <img alt="" className="screen-264-1612-img" src={imgBell} />
-            </div>
+            <img alt="" className="screen-264-1612-img" src={imgBell} />
           </div>
           <p className="screen-264-1612-p-2" data-node-id="264:1619">
             3
           </p>
-        </button>
+        </div>
         <div className="screen-264-1612-page-identity" data-node-id="264:1620" data-name="Page identity">
           <p className="screen-264-1612-p-3" data-node-id="264:1621">
             Student Portal

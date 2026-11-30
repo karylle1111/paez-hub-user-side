@@ -386,7 +386,10 @@ function AdminPortal({sync,onSyncPending,onRequestLogout,catalog,setCatalog,asse
       <header className="admin-header">
         <span className="admin-mobile-mark"><img src="/assets/paez-mobile-mark.svg" alt=""/></span>
         <div><p>Admin Portal</p><h1>{title}</h1></div>
-        <div className="admin-hub"><AdminButton tone="soft" onClick={issue}>Report an issue</AdminButton><button type="button" aria-label="Notifications" onClick={()=>go("Notifications")}><AdminIcon name="Notifications"/>{page==="Notifications"&&unread>0&&<span>{unread}</span>}</button></div>
+        <div className="admin-header-actions">
+          <button type="button" className="admin-notifications-button" aria-label={page==="Notifications"&&unread>0 ? "Notifications, "+unread+" unread" : "Notifications"} onClick={()=>go("Notifications")}><AdminIcon name="Notifications"/></button>
+          <button type="button" className="admin-report-button" aria-haspopup="dialog" onClick={issue}>Report</button>
+        </div>
       </header>
       {classWorkspace && <div className="admin-class-tabs">{back("All subjects","Classes")}{tabs(adminClassTabs,page,go)}</div>}
       <div key={page} className="portal-page-content">{content}</div>
@@ -505,10 +508,13 @@ function AssessmentEditor({initial,catalog,subject,onSave,onExit}) {
             <AdminField label="Type"><select value={draft.type} onChange={event=>update("type",event.target.value)}>{assessmentTypes.map(type=><option key={type}>{type}</option>)}</select></AdminField>
             <AdminField label="Instructions"><textarea maxLength={500} value={draft.instructions} onChange={event=>update("instructions",event.target.value)}/></AdminField>
             <ScheduleFields start={draft.start} end={draft.end} onStart={event=>update("start",event.target.value)} onEnd={event=>update("end",event.target.value)}/>
-            <label><input type="checkbox" checked={draft.asynchronous} onChange={event=>update("asynchronous",event.target.checked)}/> Asynchronous assessment</label>
-            {draft.asynchronous && <AdminField label="Time limit (minutes)" type="number" min="1" max="300" step="1" required value={draft.minutes} onChange={event=>update("minutes",event.target.value)}/>}
-            <label><input type="checkbox" checked={draft.shuffleQuestions} onChange={event=>update("shuffleQuestions",event.target.checked)}/> Shuffle questions</label>
-            <label><input type="checkbox" checked={draft.shuffleChoices} onChange={event=>update("shuffleChoices",event.target.checked)}/> Shuffle answer options</label>
+            <fieldset className="assessment-delivery">
+              <legend>Delivery options</legend>
+              <label className="spec-choice"><input type="checkbox" checked={draft.asynchronous} onChange={event=>update("asynchronous",event.target.checked)}/> <span>Asynchronous assessment</span></label>
+              {draft.asynchronous && <AdminField label="Time limit (minutes)" type="number" min="1" max="300" step="1" required value={draft.minutes} onChange={event=>update("minutes",event.target.value)}/>}
+              <label className="spec-choice"><input type="checkbox" checked={draft.shuffleQuestions} onChange={event=>update("shuffleQuestions",event.target.checked)}/> <span>Shuffle questions</span></label>
+              <label className="spec-choice"><input type="checkbox" checked={draft.shuffleChoices} onChange={event=>update("shuffleChoices",event.target.checked)}/> <span>Shuffle answer options</span></label>
+            </fieldset>
             <AdminField label="Scoring"><select value={draft.scoring} onChange={event=>update("scoring",event.target.value)}><option value="uniform">Uniform points</option><option value="custom">Per-question points</option></select></AdminField>
             {draft.scoring==="uniform" && <AdminField label="Points per question" type="number" min="1" step="1" required value={draft.uniformPoints} onChange={event=>update("uniformPoints",event.target.value)}/>}
           </>}

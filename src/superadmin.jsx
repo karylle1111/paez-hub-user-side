@@ -48,7 +48,7 @@ function SuperadminIcon({name}) {
   </picture>;
 }
 
-function SuperadminOverview({open,sync}) {
+function SuperadminOverview({open,sync,children}) {
   return <>
     <section className="superadmin-hero">
       <div className="superadmin-hero-inner">
@@ -59,6 +59,7 @@ function SuperadminOverview({open,sync}) {
         </dl>
       </div>
     </section>
+    {children}
     <div className="superadmin-columns superadmin-overview">
       <AdminCard className="superadmin-attention">
         <div className="superadmin-section-heading"><h2>Needs attention</h2><SuperadminActions label="Actions for hub alerts"
@@ -382,7 +383,7 @@ function SuperadminPortal({sync,setSync,onSyncPending,onRequestLogout,onCreateIn
       </header>
       {tabs.length > 1 && <SuperadminTabs key={section} section={section} tabs={tabs} page={page} onNavigate={navigate}/>}
       <div key={page} className="portal-page-content">
-      {page===superadminHome ? <><ActivityLog {...governance}/><SuperadminOverview open={setPanel} sync={sync}/></> :
+      {page===superadminHome ? <SuperadminOverview open={setPanel} sync={sync}><ActivityLog {...governance}/></SuperadminOverview> :
         page==="Activity logs" || page==="Security & Audit Logs" ? <ActivityLog {...governance}/> :
         page==="Users & Academic Structure" ? <PeopleDirectory {...governance}/> :
         page==="Class archives" || page==="Data Lifecycle" ? <ClassArchive {...governance}/> :
