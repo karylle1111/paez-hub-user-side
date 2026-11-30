@@ -49,10 +49,10 @@ export default function StudentAccountCreatedPolished() {
               </div>
             </div>
             <p className="screen-264-1262-p-5" data-node-id="264:1288">
-              Account created
+              Student registration complete
             </p>
             <p className="screen-264-1262-p-6" data-node-id="264:1289">
-              Welcome to PUP-CORE, Mikael. Your student account is ready. Log in to access your classroom dashboard.
+              Continue to sign-in to open the student dashboard preview.
             </p>
           </div>
           <div className="screen-264-1262-success-feedback" data-node-id="264:1290" data-name="Success feedback">
@@ -64,7 +64,7 @@ export default function StudentAccountCreatedPolished() {
                 Registration successful
               </p>
               <p className="screen-264-1262-p-8" data-node-id="264:1295">
-                Your student details and security questions have been saved.
+                Your student details passed validation in this preview.
               </p>
             </div>
           </div>

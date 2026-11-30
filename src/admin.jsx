@@ -5,7 +5,7 @@
   ["BM","Business Mathematics","ABM-A","BMATH-101",28],
 ];
 const adminStudents = [
-  ["MA","Aquino, Mark","Submitted","Submitted · 10:42 AM"],
+  ["MA","Alcantara, Mark","Submitted","Submitted · 10:42 AM"],
   ["RB","Bautista, Rina","In progress","Question 14 of 20"],
   ["JC","Cruz, Jevon","Submitted","Submitted · 10:51 AM"],
   ["AD","Dela Cruz, Anna","In progress","Question 9 of 20"],
@@ -19,7 +19,7 @@ const adminUpdates = [
   ["Exam submissions","Midterm Examination is in progress","18 of 30 students have submitted · Pre-Calculus · STEM-A","Open exam monitor","Exam Monitor","5 min ago"],
   ["Security flag","A student switched tabs during the exam","Reyes, Paolo switched apps 3 times.","View in monitor","Exam Monitor","12 min ago"],
   ["Sync","3 items are waiting to sync","Connect the Hub to the internet, then select Sync All.","Go to Sync All","Profile","1 hr ago"],
-  ["Results","Sync completed","Grades were backed up to the cloud.","View records","Records","1 day ago"],
+  ["Results","Sync completed","Grades and attendance were backed up to the cloud.","View records","Records","1 day ago"],
   ["Modules","Functions and Their Graphs.pdf was uploaded","Now visible to students in Pre-Calculus · STEM-A.","Open modules","Modules","1 day ago"],
 ];
 const adminIcon = {
@@ -27,6 +27,17 @@ const adminIcon = {
   Notifications:"bell","Generate Access Code":"key","Upload Material":"plus","New Assessment":"assessment",
 };
 const adminClassTabs = ["Students","Modules","Assessments"];
+const adminAttendanceStates = [["Present","present"],["Late","late"],["Absent","absent"]];
+const adminInitialAttendance = ["Present","Present","Late","Present","Present","Absent","Present","Late"];
+
+function adminAttendanceTotals(attendance) {
+  const rosterTotal = adminClasses[0][4];
+  return adminAttendanceStates.map(([label,tone])=>[
+    label,
+    attendance.filter(value=>value===label).length + (label==="Present" ? rosterTotal-attendance.length : 0),
+    tone,
+  ]);
+}
 
 function AdminIcon({name}) {
   return <img alt="" className="admin-icon" src={"/assets/paez-"+adminIcon[name]+".svg"}/>;
@@ -41,8 +52,13 @@ function AdminLabel({children}) { return <p className="admin-label">{children}</
 function AdminField({label,children,...props}) {
   return <label className="admin-field"><span>{label}</span>{children || <input {...props}/>}</label>;
 }
-function AdminStats({values}) {
-  return <div className="admin-stats">{values.map(([label,total,color])=><div key={label} className={color}><strong>{total}</strong><small>{label}</small></div>)}</div>;
+function AdminStats({values,onSelect}) {
+  return <div className="admin-stats">{values.map(([label,total,color])=>{
+    const content = <><strong>{total}</strong><small>{label}</small></>;
+    return onSelect
+      ? <button key={label} type="button" className={color} aria-haspopup="dialog" onClick={()=>onSelect(label,total)}>{content}</button>
+      : <div key={label} className={color}>{content}</div>;
+  })}</div>;
 }
 function AdminStudent({student,detail,children}) {
   return <div className="admin-row admin-student">
@@ -50,7 +66,7 @@ function AdminStudent({student,detail,children}) {
   </div>;
 }
 
-function AdminPortal({onLogout}) {
+function AdminPortal({sync,onSyncPending,onRequestLogout}) {
   const [page,setPage] = React.useState("Home");
   const [subject,setSubject] = React.useState(0);
   const [query,setQuery] = React.useState("");
@@ -63,7 +79,6 @@ function AdminPortal({onLogout}) {
   const [notificationFilter,setNotificationFilter] = React.useState("All");
   const [unread,setUnread] = React.useState(3);
   const [cleared,setCleared] = React.useState(false);
-  const [synced,setSynced] = React.useState(false);
   const [materials,setMaterials] = React.useState([
     {title:"Functions and Their Graphs.pdf",visible:true,subject:0},
     {title:"Trigonometric Identities Guide.pdf",visible:true,subject:0},
@@ -76,6 +91,7 @@ function AdminPortal({onLogout}) {
   ]);
   const [recordAssessment,setRecordAssessment] = React.useState("Midterm Examination");
   const [file,setFile] = React.useState(null);
+  const [materialTitle,setMaterialTitle] = React.useState("");
   const [preview,setPreview] = React.useState(null);
   const [previewUrl,setPreviewUrl] = React.useState("");
   const [draft,setDraft] = React.useState({title:"Functions mastery quiz",type:"Quiz",minutes:"30",instructions:"Choose the best answer for each question. Work independently and submit before the timer ends."});
@@ -87,6 +103,11 @@ function AdminPortal({onLogout}) {
   const activeNav = classWorkspace || ["Upload material","New assessment","Assessment questions","Material preview"].includes(page) ? "Classes" : page==="Exam Monitor" ? "Home" : page;
   const records = subject===0 && recordAssessment==="Midterm Examination" ? adminResults : [];
   const examTitle = "Midterm Examination - "+(closed?"Closed":"Active");
+  const trimmedTitle = materialTitle.trim();
+  const currentMaterial = materials.find(item=>item.title===preview?.title && item.subject===preview?.subject);
+  const pdfTitle = /\.pdf$/i.test(trimmedTitle) ? trimmedTitle : trimmedTitle+".pdf";
+  const monitorStudents = adminStudents.map(student=>unlocked.includes(student.number)
+    ? {...student,status:"In progress",detail:"Session unlocked"} : student);
 
   React.useEffect(()=>{
     if(dialog && !dialogRef.current.open) dialogRef.current.showModal();
@@ -105,6 +126,10 @@ function AdminPortal({onLogout}) {
   },[status]);
 
   function go(next) {
+    if(next==="Upload material") {
+      setFile(null);
+      setMaterialTitle("");
+    }
     setPage(next);
     setSelected(null);
     setQuery("");
@@ -128,9 +153,8 @@ function AdminPortal({onLogout}) {
     event.preventDefault();
     if(!file) {setStatus("Choose a PDF file first.");return;}
     const fields = new FormData(event.currentTarget);
-    const title = fields.get("title").trim();
-    if(!title) {setStatus("Enter a material title.");return;}
-    const material = {title:/\.pdf$/i.test(title)?title:title+".pdf",description:fields.get("description"),file,visible:true,subject};
+    if(!trimmedTitle) {setStatus("Enter a material title.");return;}
+    const material = {title:pdfTitle,description:fields.get("description"),file,visible:true,subject};
     setMaterials(items=>[material,...items.filter(item=>item.title!==material.title || item.subject!==subject)]);
     setPreview(material);
     complete("Material published",material.title);
@@ -143,8 +167,10 @@ function AdminPortal({onLogout}) {
     <AdminButton key={item} tone={item===active?"primary":""} aria-pressed={item===active} onClick={()=>choose(item)}>{item}</AdminButton>)}</div>;
   const back = (label,destination) => <AdminButton tone="admin-back" onClick={()=>go(destination)}>‹ {label}</AdminButton>;
   const progress = <progress value="18" max="30" aria-label="Students who submitted"/>;
+  const monitorStats = [["Submitted",18,"present"],["In progress",8+unlocked.length],["Not started",3],["Locked",1-unlocked.length,"absent"]];
+  const showExamPreview = (filter,total)=>setDialog({name:"Exam Monitor",filter,total});
   const closeExam = <AdminButton tone="danger" disabled={closed} onClick={()=>open("Close examination")}>Force Close Exam</AdminButton>;
-  const quickActions = [["Generate Access Code",()=>open("Generate access code")],["Upload Material",()=>{setFile(null);go("Upload material");}],["New Assessment",()=>go("New assessment")]];
+  const quickActions = [["Generate Access Code",()=>open("Generate access code")],["Upload Material",()=>go("Upload material")],["New Assessment",()=>go("New assessment")]];
   const nav = name => <button key={name} type="button" onClick={()=>go(name)} aria-current={activeNav===name?"page":undefined}>
     <span><AdminIcon name={name}/></span>{name}</button>;
   const studentActions = student => <div className="admin-student-actions">
@@ -157,13 +183,22 @@ function AdminPortal({onLogout}) {
     case "Home":
       content=<>
         <AdminCard className="admin-hero"><div><AdminLabel>Active Session</AdminLabel><h2>Pre-Calculus</h2><p><span>Section: STEM-A</span><span>Schedule: 10:00 AM - 11:30 AM</span></p></div></AdminCard>
-        <div className="admin-stack">
+        <div className="admin-home-columns">
+          <div className="admin-stack">
           <AdminCard className="admin-quick"><AdminLabel>Quick actions</AdminLabel><div>
             {quickActions.map(([name,action])=><AdminButton key={name} onClick={action}><span><AdminIcon name={name}/></span>{name}</AdminButton>)}
           </div></AdminCard>
-          <AdminCard className="admin-live"><AdminLabel>Live assessment status</AdminLabel><h2>{examTitle}</h2>{progress}<p>18 / 30 Students Submitted</p><div className="admin-buttons">
+          <AdminCard className="admin-live"><AdminLabel>Live assessment status</AdminLabel><h2>{examTitle}</h2>{progress}<p className="admin-mobile-only">18 / 30 Students Submitted</p>
+            <div className="admin-desktop-only"><AdminStats values={monitorStats} onSelect={showExamPreview}/></div>
+            <div className="admin-buttons">
             <AdminButton onClick={()=>go("Exam Monitor")}>Monitor students</AdminButton>{closeExam}
           </div></AdminCard>
+          </div>
+          <div className="admin-desktop-only"><AdminCard>
+            <AdminLabel>Today's attendance</AdminLabel>
+            <h2>Pre-Calculus · STEM-A</h2>
+            <AdminStats values={adminAttendanceTotals(adminInitialAttendance)}/>
+          </AdminCard></div>
         </div>
       </>;
       break;
@@ -184,7 +219,7 @@ function AdminPortal({onLogout}) {
       </AdminCard>;
       break;
     case "Modules":
-      content=<AdminCard className="admin-list admin-resource-list"><AdminButton tone="outline" onClick={()=>{setFile(null);go("Upload material");}}>+ Upload PDF Material</AdminButton>
+      content=<AdminCard className="admin-list admin-resource-list"><AdminButton tone="outline" onClick={()=>go("Upload material")}>+ Upload PDF Material</AdminButton>
         <div className="admin-rows">{materials.filter(item=>item.subject===subject).map(item=><button key={item.title} className="admin-row admin-resource" onClick={()=>{setPreview(item);go("Material preview");}}>
           <strong>{item.title}</strong><span className="admin-pill">{item.visible?"Visible to students":"Hidden from students"}</span></button>)}
           {!materials.some(item=>item.subject===subject) && <p>No materials published.</p>}</div>
@@ -207,8 +242,10 @@ function AdminPortal({onLogout}) {
           <AdminButton tone="success" onClick={()=>open("Export records")}>Download CSV Spreadsheet</AdminButton>
         </div></AdminCard>
         <AdminCard><AdminLabel>Live data</AdminLabel><h2>Preview Results</h2>
-          <table className="admin-table"><thead><tr>{["Student","Subject","Assessment","Score","Status"].map(value=><th key={value}>{value}</th>)}</tr></thead>
-            <tbody>{records.map(([name,score,state])=><tr key={name}><th scope="row">{name}</th><td>Pre-Calc</td><td>Midterm</td><td>{score}</td><td><span className={"admin-pill "+(state==="Passed"?"present":"")}>{state}</span></td></tr>)}</tbody></table>
+          {records.length>0 && <div className="admin-record-scroll" role="region" aria-label="Assessment results" tabIndex={0}>
+            <table className="admin-table"><thead><tr>{["Student","Subject","Assessment","Score","Status"].map(value=><th scope="col" key={value}>{value}</th>)}</tr></thead>
+              <tbody>{records.map(([name,score,state])=><tr key={name}><th scope="row">{name}</th><td>Pre-Calc</td><td>Midterm</td><td>{score}</td><td><span className={"admin-pill "+(state==="Passed"?"present":"")}>{state}</span></td></tr>)}</tbody></table>
+          </div>}
           {!records.length && <p>No results for the selected filters.</p>}
         </AdminCard>
       </>;
@@ -218,22 +255,22 @@ function AdminPortal({onLogout}) {
         <AdminCard className="admin-profile"><span className="admin-avatar">PS</span><div><h2>Prof. Santos</h2><p>Senior High School Math Department <span>·</span> <a href="mailto:prof.santos@earist.edu.ph">prof.santos@earist.edu.ph</a></p></div><span className="admin-pill">Pending verification</span></AdminCard>
         <div className="admin-grid">
           <AdminCard><AdminLabel>System status</AdminLabel><h2>Offline &amp; Sync</h2><div className="admin-rows">
-            {[["Local Storage","24.5 GB Free"],["Cloud Sync",synced?"Last synced: just now":"Last synced: 2 hours ago"],["Pending Sync",synced?"Up to date":"3 items waiting"]].map(([label,value])=><div className="admin-row admin-setting" key={label}><strong>{label}</strong><span>{value}</span></div>)}
-          </div><AdminButton tone="primary" onClick={()=>{setSynced(true);complete("Sync complete","Grades are up to date in this preview.");}}>Sync All</AdminButton></AdminCard>
+            {[["Local Storage","24.5 GB Free"],["Cloud Sync",sync.lastSyncedAt ? "Last synced: "+sync.lastSyncedAt.toLocaleTimeString([], {hour:"numeric",minute:"2-digit"}) : "No sync run this session"],["Pending Sync",sync.pending ? `${sync.pending} waiting` : "No pending records"],["Failed Sync",sync.failed]].map(([label,value])=><div className="admin-row admin-setting" key={label}><strong>{label}</strong><span>{value}</span></div>)}
+          </div><AdminButton tone="primary" aria-haspopup="dialog" disabled={!sync.pending} onClick={()=>open("Sync pending records")}>Sync All</AdminButton></AdminCard>
           <AdminCard><AdminLabel>Security &amp; access</AdminLabel><h2>Account Settings</h2><div className="admin-rows">
             {profileSettings.map(([label,value])=><button className="admin-row admin-setting" key={label} onClick={()=>open(label)}><strong>{label}</strong><span>{value}</span></button>)}
-          </div><AdminButton tone="danger filled admin-desktop-logout" onClick={()=>open("Confirm logout")}>Logout</AdminButton></AdminCard>
-        </div><div className="admin-mobile-only"><AdminButton tone="danger filled" onClick={()=>open("Confirm logout")}>Logout</AdminButton></div>
+          </div><AdminButton tone="danger filled admin-desktop-logout" onClick={onRequestLogout}>Sign out</AdminButton></AdminCard>
+        </div><div className="admin-mobile-only"><AdminButton tone="danger filled" onClick={onRequestLogout}>Sign out</AdminButton></div>
       </>;
       break;
     case "Exam Monitor":
       content=<>{back("Home","Home")}<div className="admin-grid admin-monitor">
         <AdminCard className="admin-live"><AdminLabel>Live assessment status</AdminLabel><h2>{examTitle}</h2>{progress}<p>18 / 30 Students Submitted</p>
-          <AdminStats values={[["Submitted",18,"present"],["In progress",8+unlocked.length],["Not started",3],["Locked",1-unlocked.length,"absent"]]}/>
+          <AdminStats values={monitorStats} onSelect={showExamPreview}/>
           <div className="admin-desktop-only">{closeExam}</div>
         </AdminCard>
         <AdminCard className="admin-monitor-list">{tabs(["All","Submitted","In progress","Not started","Locked"],examFilter,setExamFilter)}
-          <div className="admin-rows">{adminStudents.map(student=>unlocked.includes(student.number)?{...student,status:"In progress",detail:"Session unlocked"}:student)
+          <div className="admin-rows">{monitorStudents
             .filter(student=>examFilter==="All" || student.status===examFilter).map(student=><AdminStudent key={student.number} student={student} detail={student.detail}>
               <div className="admin-row-actions">{student.status==="Locked" && <AdminButton tone="primary" onClick={()=>open("Unlock Student",student)}>Unlock</AdminButton>}<span className={"admin-pill "+(student.status==="Locked"?"absent":student.status==="Submitted"?"present":"")}>{student.status}</span></div>
             </AdminStudent>)}
@@ -246,13 +283,15 @@ function AdminPortal({onLogout}) {
       content=<>
         <AdminCard className="admin-hero admin-updates"><div><AdminLabel>Your updates</AdminLabel><h2>Stay in the loop.</h2><p>You have {unread} unread notifications about your classes.</p></div></AdminCard>
         <div className="admin-toolbar">{tabs(["All","Unread"],notificationFilter,setNotificationFilter)}<div className="admin-buttons">
-          <AdminButton tone="plain" onClick={()=>setUnread(0)}>Mark all as read</AdminButton><AdminButton tone="plain" onClick={()=>{setUnread(0);setCleared(true);}}>Clear all</AdminButton>
+          <AdminButton tone="plain" disabled={!unread} onClick={()=>setUnread(0)}>Mark all as read</AdminButton><AdminButton tone="plain" disabled={cleared} onClick={()=>open("Clear notifications")}>Clear all</AdminButton>
         </div></div>
         {cleared || (notificationFilter==="Unread" && !unread) ? <AdminCard>No {notificationFilter==="Unread"?"unread ":""}notifications.</AdminCard> :
           <div className="admin-grid">{["Today","Yesterday"].filter(group=>group==="Today"||notificationFilter==="All").map((group,index)=><AdminCard className="admin-notifications" key={group}>
             <div><h2>{group}</h2><small>{index?"Already read":unread+" unread"}</small></div>
             {adminUpdates.slice(index?3:0,index?5:3).map(([label,heading,description,action,destination,time])=><article key={heading} className={!index&&unread?"unread":""}>
-              <small>{label}</small><time>{time}</time><strong>{heading}</strong><p>{description}</p><button onClick={()=>{if(destination==="Modules")setSubject(0);go(destination);}}>{action} ›</button>
+              <small>{label}</small><time>{time}</time><strong>{label==="Sync" && !sync.pending ? "Pending records synchronized" : heading}</strong>
+              <p>{label==="Sync" && !sync.pending ? "The shared queue has no pending records." : description}</p>
+              <button onClick={()=>{if(destination==="Modules")setSubject(0);go(destination);}}>{label==="Sync" ? "View sync status" : action} ›</button>
             </article>)}
           </AdminCard>)}</div>}
       </>;
@@ -260,8 +299,25 @@ function AdminPortal({onLogout}) {
     case "Upload material":
       content=<>{back("Home","Home")}{intro("Upload material","Share a PDF with your class through the Hub.")}
         <form className="admin-grid admin-editor" onSubmit={publishMaterial}>
-          <AdminCard><AdminLabel>Material details</AdminLabel><AdminField label="Subject & section" value={classLabel} readOnly/><AdminField label="Material title" name="title" placeholder="Functions and Their Graphs" required/><AdminField label="Description"><textarea name="description" placeholder="Describe this material"/></AdminField></AdminCard>
-          <div className="admin-stack"><AdminCard><AdminLabel>PDF document</AdminLabel>{file&&<p>{file.name}</p>}<AdminField label="Choose PDF file"><input type="file" accept=".pdf,application/pdf" onChange={event=>{const next=event.target.files[0];if(next&&!/\.pdf$/i.test(next.name)){event.target.value="";setFile(null);setStatus("Choose a PDF file.");return;}setFile(next||null);}}/></AdminField></AdminCard>
+          <AdminCard><AdminLabel>Material details</AdminLabel><AdminField label="Subject & section" value={classLabel} readOnly/><AdminField label="Material title" name="title" placeholder="Functions and Their Graphs" value={materialTitle} onChange={event=>setMaterialTitle(event.target.value)} required/><AdminField label="Description"><textarea name="description" placeholder="Describe this material"/></AdminField></AdminCard>
+          <div className="admin-stack"><AdminCard><AdminLabel>PDF document</AdminLabel>
+            {file&&<><h3>{file.name}</h3><p>PDF document · {(file.size/1024**2).toFixed(1)} MB · Ready to upload</p></>}
+            <label className="admin-material-file">
+              {file ? "Choose another file" : "Choose PDF file"}
+              <input className="visually-hidden" type="file" accept=".pdf,application/pdf" onChange={event=>{
+                const next=event.target.files[0];
+                if(next&&!/\.pdf$/i.test(next.name)){
+                  event.target.value="";
+                  setFile(null);
+                  setStatus("Choose a PDF file.");
+                  return;
+                }
+                setFile(next||null);
+              }}/>
+            </label>
+          </AdminCard>
+          {file&&materials.some(item=>item.subject===subject&&item.title===pdfTitle)&&
+            <p className="admin-inset">An existing material has this title. Publishing will replace its PDF and keep it visible to students.</p>}
           <AdminCard><AdminLabel>Availability</AdminLabel><AdminField label="Publish to" value={"All "+enrollment+" students in "+section} readOnly/></AdminCard>
           <AdminButton type="submit" tone="primary">Publish material</AdminButton><AdminButton tone="soft" onClick={()=>go("Modules")}>Cancel</AdminButton></div>
         </form></>;
@@ -297,7 +353,12 @@ function AdminPortal({onLogout}) {
           <h3>01 What is a function?</h3><p>A function assigns each input exactly one output. The domain is the set of allowed inputs; the range is the set of resulting outputs.</p>
           <p className="admin-inset">Example<br/>f(x) = 2x + 3<br/>When x = 4, f(4) = 11.</p><h3>02 Reading a graph</h3><p>The horizontal axis shows the input x. The vertical axis shows the output f(x).</p><h3>03 Check your understanding</h3><p>Find the domain of f(x) = 1 / (x − 2). Explain why x = 2 is excluded.</p></> :
           <p>No PDF is attached to this sample material.</p>}</AdminCard>
-        <div className="admin-stack"><p className="admin-inset">{preview?.visible?"Visible to students":"Hidden from students"}</p><AdminButton tone="primary" onClick={()=>go("Modules")}>Back to modules</AdminButton></div>
+        <div className="admin-stack"><p className="admin-inset">{currentMaterial?.visible?"Visible to students":"Hidden from students"}</p>
+          {currentMaterial && <AdminButton tone="soft" onClick={()=>setMaterials(items=>items.map(item=>
+            item===currentMaterial ? {...item,visible:!item.visible} : item))}>
+            {currentMaterial.visible?"Hide from students":"Show to students"}
+          </AdminButton>}
+          <AdminButton tone="primary" onClick={()=>go("Modules")}>Back to modules</AdminButton></div>
       </div></>;
       break;
   }
@@ -307,7 +368,7 @@ function AdminPortal({onLogout}) {
       <button type="button" className="admin-mark" onClick={()=>go("Home")} aria-label="Admin home"><img src="/assets/paez-rail-mark.png" alt=""/></button>
       <div className="admin-nav-primary">{["Home","Classes","Records"].map(nav)}</div>
       <div className="admin-nav-account">
-        <button type="button" className="admin-nav-logout" aria-label="Logout" onClick={()=>open("Confirm logout")}>
+        <button type="button" className="admin-nav-logout" aria-label="Sign out" aria-haspopup="dialog" onClick={onRequestLogout}>
           <img src="/assets/paez-nav-logout.svg" alt=""/>
         </button>
         {nav("Profile")}
@@ -320,12 +381,30 @@ function AdminPortal({onLogout}) {
         <div className="admin-hub"><button type="button" aria-label="Notifications" onClick={()=>go("Notifications")}><AdminIcon name="Notifications"/>{page==="Notifications"&&unread>0&&<span>{unread}</span>}</button><span><i/>Hub Connected</span></div>
       </header>
       {classWorkspace && <div className="admin-class-tabs">{back("All subjects","Classes")}{tabs(adminClassTabs,page,go)}</div>}
-      {content}
+      <div key={page} className="portal-page-content">{content}</div>
     </main>
-    <dialog className="admin-dialog" ref={dialogRef} onCancel={()=>setDialog(null)} aria-labelledby="admin-dialog-title">
-      {dialog && <><AdminLabel>Admin Portal</AdminLabel><h2 id="admin-dialog-title">{dialog.name}</h2>
+    <dialog className={dialog?.name==="Clear notifications" ? "portal-dialog" : "admin-dialog"} ref={dialogRef} onCancel={()=>setDialog(null)} aria-labelledby={dialog?.name==="Clear notifications" ? "clear-notifications-title" : "admin-dialog-title"}>
+      {dialog?.name==="Clear notifications" ? <ClearNotifications onCancel={()=>setDialog(null)}
+        onConfirm={()=>{setUnread(0);setCleared(true);setDialog(null);}}/> : dialog?.name==="Exam Monitor" ? <>
+        <h2 id="admin-dialog-title">Exam Monitor</h2>
+        <p><strong>{dialog.filter} · {dialog.total}</strong></p>
+        <p>Midterm Examination · Pre-Calculus STEM-A</p>
+        {["Submitted","In progress"].includes(dialog.filter) && <p>Students in this preview</p>}
+        {monitorStudents.filter(student=>student.status===dialog.filter).map(student=>
+          <p key={student.number}>{student.name} · {student.detail.replace(/^Submitted · /,"").replace(/^Not started$/,"Awaiting start")}</p>)}
+        <button type="button" className="superadmin-confirm admin-monitor-preview-action" onClick={()=>{go("Exam Monitor");setExamFilter(dialog.filter);}}>Open full monitor</button>
+        <button type="button" className="superadmin-row" onClick={()=>setDialog(null)}>Close</button>
+      </> : dialog?.name==="Sync pending records" ? <>
+        <AdminLabel>Admin Portal</AdminLabel>
+        <h2 id="admin-dialog-title">Sync pending records?</h2>
+        <p>Send the {sync.pending} pending records to the cloud in this preview.</p>
+        <div className="admin-buttons">
+          <AdminButton onClick={()=>setDialog(null)}>Cancel</AdminButton>
+          <AdminButton tone="primary" disabled={!sync.pending} onClick={()=>{onSyncPending();setDialog(null);setStatus("Pending records synchronized.");}}>Start sync</AdminButton>
+        </div>
+      </> : dialog && <><AdminLabel>Admin Portal</AdminLabel><h2 id="admin-dialog-title">{dialog.name}</h2>
         <AdminDialogBody dialog={dialog} classLabel={classLabel} recordAssessment={recordAssessment} onCancel={()=>setDialog(null)}
-          onComplete={complete} onGo={go} onExport={exportRecords} onLogout={onLogout} onCloseExam={()=>setClosed(true)}
+          onComplete={complete} onGo={go} onExport={exportRecords} onCloseExam={()=>setClosed(true)}
           onUnlock={student=>{if(student.status==="Locked")setUnlocked(items=>items.includes(student.number)?items:[...items,student.number]);}}/>
       </>}
     </dialog>
@@ -334,7 +413,7 @@ function AdminPortal({onLogout}) {
 }
 
 
-function AdminDialogBody({dialog,classLabel,recordAssessment,onCancel,onComplete,onGo,onExport,onLogout,onCloseExam,onUnlock}) {
+function AdminDialogBody({dialog,classLabel,recordAssessment,onCancel,onComplete,onGo,onExport,onCloseExam,onUnlock}) {
   const {name,student,value} = dialog;
   const [copyStatus,setCopyStatus] = React.useState("");
   React.useEffect(()=>setCopyStatus(""),[dialog]);
@@ -379,8 +458,6 @@ function AdminDialogBody({dialog,classLabel,recordAssessment,onCancel,onComplete
     case "Network Configuration":
       return form(<><p>Configure the connection to the classroom Hub.</p><AdminField label="Hub address" type="text" placeholder="paez-hub.local" required/><AdminField label="Port" type="number" min="1" max="65535" defaultValue="443" required/></>,
         ()=>onComplete("Network configuration checked","The form passed validation in this preview."),"Connect & sync");
-    case "Confirm logout":
-      return form(<p>Do you want to log out of the Admin Portal?</p>,onLogout,"Logout","danger filled");
     default:
       return <><p className="admin-inset">{value}</p><div className="admin-buttons">
         <AdminButton tone="primary" onClick={()=>{

@@ -133,7 +133,7 @@ export default function TasksPagePolished() {
                     </div>
                     <div className="screen-264-644-paragraph-2" data-node-id="264:704" data-name="Paragraph">
                       <p className="screen-264-644-p-9" data-node-id="264:705">
-                        30 minutes · 20 questions
+                        20 minutes · 1 question
                       </p>
                     </div>
                   </div>

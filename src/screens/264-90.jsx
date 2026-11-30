@@ -70,7 +70,7 @@ export default function SignupPagePolished() {
               </div>
             </div>
             <div className="screen-264-90-form-margin" data-node-id="264:129" data-name="Form:margin">
-              <div className="screen-264-90-form" data-node-id="264:130" data-name="Form">
+              <form className="screen-264-90-form" data-node-id="264:130" data-name="Form">
                 <div className="screen-264-90-field-set" data-node-id="264:131" data-name="Field Set">
                   <div className="screen-264-90-legend" data-node-id="264:132" data-name="Legend">
                     <p className="screen-264-90-p-7" data-node-id="264:133">
@@ -326,7 +326,7 @@ export default function SignupPagePolished() {
                 <div className="screen-264-90-label-7" data-node-id="264:243" data-name="Label">
                   <div className="screen-264-90-checkbox" data-node-id="264:244" data-name="Checkbox" />
                   <div className="screen-264-90-text-2" data-node-id="264:248" data-name="Text">
-                    <p className="screen-264-90-p-14" data-node-id="264:249">{`I agree to the `}</p>
+                    <label htmlFor="signup-terms" className="screen-264-90-p-14" data-node-id="264:249">{`I agree to the `}</label>
                     <button className="screen-264-90-button-2" data-node-id="264:250" data-name="Button">
                       <p className="screen-264-90-p-15" data-node-id="264:251">
                         Terms and Conditions
@@ -335,15 +335,15 @@ export default function SignupPagePolished() {
                     <p className="screen-264-90-p-16" data-node-id="264:252">{` and student data guidelines.`}</p>
                   </div>
                 </div>
-                <a className="screen-264-90-button-3" data-node-id="264:253" data-name="Button">
+                <button type="submit" className="screen-264-90-button-3" data-node-id="264:253" data-name="Button">
                   <p className="screen-264-90-p-17" data-node-id="264:254">
                     Create student account
                   </p>
                   <div className="screen-264-90-icon-5" data-node-id="264:255" data-name="Icon">
                     <img alt="" className="screen-264-90-img" src={imgIcon6} />
                   </div>
-                </a>
-              </div>
+                </button>
+              </form>
             </div>
           </div>
         </div>

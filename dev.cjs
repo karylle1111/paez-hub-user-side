@@ -40,6 +40,7 @@ function compile() {
 
   const source = read("src/design-data.js") + "\nconst SCREENS = {\n" +
     components.join(",\n") + "\n};\n" + transform(read("src/admin.jsx")) + "\n" +
+    read("src/superadmin-data.js") + "\n" + transform(read("src/superadmin.jsx")) + "\n" +
     transform(read("src/portal.jsx")) + liveReload;
   new vm.Script(source);
   return source;
@@ -90,6 +91,10 @@ function queueRebuild() {
 }
 fs.watch(path.join(root, "src"), { recursive: true }, queueRebuild);
 fs.watch(root, (_event, name) => {
+  if (name === "dev.cjs") {
+    console.log("dev.cjs changed. Restart the preview server to apply build changes.");
+    return;
+  }
   if (name === "index.html" || name === "tailwind.css") queueRebuild();
 });
 

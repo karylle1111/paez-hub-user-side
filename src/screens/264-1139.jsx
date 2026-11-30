@@ -99,7 +99,7 @@ export default function MidtermExaminationAnswerQuestionPolished() {
           </p>
           <div className="screen-264-1139-progress-and-timer" data-node-id="264:1181" data-name="Progress and timer">
             <p className="screen-264-1139-p-9" data-node-id="264:1182">
-              Question 7 of 30
+              Question 1 of 1
             </p>
             <div className="screen-264-1139-time-remaining" data-node-id="264:1183" data-name="Time remaining">
               <div className="screen-264-1139-clock-3" data-node-id="264:1184" data-name="clock-3">
@@ -120,7 +120,7 @@ export default function MidtermExaminationAnswerQuestionPolished() {
               • MULTIPLE CHOICE · 1 POINT
             </p>
             <p className="screen-264-1139-p-12" data-node-id="264:1192">
-              Question 7
+              Question 1
             </p>
           </div>
           <p className="screen-264-1139-p-13" data-node-id="264:1193">
@@ -218,7 +218,7 @@ export default function MidtermExaminationAnswerQuestionPolished() {
           </div>
         </a>
         <p className="screen-264-1139-p-23" data-node-id="264:1236">
-          Representative question preview. The complete examination contains 30 questions in 20 minutes.
+          This demo examination contains one question.
         </p>
       </div>
       <div className="screen-264-1139-bottom-navigation" data-node-id="264:1237" data-name="Bottom navigation">

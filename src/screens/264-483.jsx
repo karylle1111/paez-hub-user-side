@@ -68,7 +68,7 @@ export default function SpecificClassPagePolished() {
                 </p>
               </div>
               <div className="screen-264-483-rando-descri" data-node-id="264:512" data-name="rando descri">
-                <p className="screen-264-483-p-6" data-node-id="264:513">{`subj descri or sm other text di me makaisip `}</p>
+                <p className="screen-264-483-p-6" data-node-id="264:513">Learn the basics of IP addressing and routing.</p>
               </div>
               <div className="screen-264-483-rando-descri-2" data-node-id="264:514" data-name="rando descri">
                 <p className="screen-264-483-p-7" data-node-id="264:515">
@@ -192,7 +192,7 @@ export default function SpecificClassPagePolished() {
                         </div>
                         <div className="screen-264-483-small" data-node-id="264:565" data-name="Small">
                           <p className="screen-264-483-p-13" data-node-id="264:566">
-                            30 minutes · 20 questions
+                            20 minutes · 1 question
                           </p>
                         </div>
                       </div>

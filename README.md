@@ -26,4 +26,4 @@ To change a design detail, find the element in its .jsx file, copy its className
 
 dev.cjs compiles both JSX and Tailwind when the preview starts or the source changes. tailwind-compiler.cjs connects that server to the bundled Tailwind compiler. The server sends compiled CSS to the browser through the stylesheet link in index.html. Edit the source tailwind.css in VS Code.
 
-The portal is a frontend demo. Account, exam, enrollment, and submission actions are simulated. School hub integration and module files are pending.
+The portal is a frontend demo. The Student sample exam accepts `MIDTERM-DIT34`, saves one response, and displays the calculated score on Home and Tasks. Admin module visibility and Superadmin synchronization actions update their respective demo views. These changes are kept in memory and reset when the preview reloads. Account and enrollment flows use demo data. The preview does not connect to school hubs.

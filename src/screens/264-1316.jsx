@@ -288,7 +288,7 @@ export default function MidtermExaminationReviewAndConfirmPolished() {
           <a className="screen-264-1316-answer-summary-row-2" data-node-id="264:1436" data-name="Answer summary row">
             <div className="screen-264-1316-saved-response" data-node-id="264:1437" data-name="Saved response">
               <p className="screen-264-1316-p-16" data-node-id="264:1438">
-                Question 7
+                Question 1
               </p>
               <p className="screen-264-1316-p-17" data-node-id="264:1439">
                 C · Network layer

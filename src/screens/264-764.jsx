@@ -240,14 +240,14 @@ export default function ProfilePagePolished() {
                 </div>
               </div>
               <div className="screen-264-764-button-margin" data-node-id="264:871" data-name="Button:margin">
-                <a className="screen-264-764-button-5" data-node-id="264:872" data-name="Button">
-                  <div className="screen-264-764-icon-6" data-node-id="264:873" data-name="Icon">
+                <button type="button" aria-haspopup="dialog" className="screen-264-764-button-5" data-node-id="264:872" data-name="Button">
+                  <span className="screen-264-764-icon-6" data-node-id="264:873" data-name="Icon">
                     <img alt="" className="screen-264-764-img-2" src={imgIcon7} />
-                  </div>
-                  <p className="screen-264-764-p-16" data-node-id="264:875">
-                    Logout
-                  </p>
-                </a>
+                  </span>
+                  <span className="screen-264-764-p-16" data-node-id="264:875">
+                    Sign out
+                  </span>
+                </button>
               </div>
             </div>
             <div className="screen-264-764-overview" data-node-id="264:876" data-name="overview">
@@ -277,8 +277,6 @@ export default function ProfilePagePolished() {
                     </p>
                   </div>
                 </div>
-                <div className="screen-264-764-heading" data-node-id="264:888" data-name="heading" />
-                <div className="screen-264-764-rando-descri" data-node-id="264:889" data-name="rando descri" />
                 <div className="screen-264-764-div-4" />
               </div>
             </div>

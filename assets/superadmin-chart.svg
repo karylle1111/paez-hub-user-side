@@ -1,0 +1,19 @@
+<svg preserveAspectRatio="none" overflow="visible" style="display: block;" width="756" height="100" viewBox="0 0 756 100" fill="none" xmlns="http://www.w3.org/2000/svg">
+<g id="Frame">
+<g id="Vector">
+<path d="M28 90H741Z" fill="black"/>
+<path d="M28 90H741" stroke="#D8E7E0"/>
+</g>
+<g id="Vector_2">
+<path d="M28 50H741Z" fill="black"/>
+<path d="M28 50H741" stroke="#D8E7E0"/>
+</g>
+<g id="Vector_3">
+<path d="M28 10H741Z" fill="black"/>
+<path d="M28 10H741" stroke="#D8E7E0"/>
+</g>
+<path id="Vector_4" d="M28 70H57.7083L87.4167 60L117.125 50H146.833L176.542 30L206.25 40L235.958 50H265.667L295.375 60L325.083 70L354.792 60L384.5 50L414.208 30L443.917 10L473.625 20L503.333 40L533.042 50L562.75 40L592.458 50L622.167 60L651.875 70H681.583L711.292 60H741V90H28V70Z" fill="#DFF1E9"/>
+<path id="Vector_5" d="M28 70H57.7083L87.4167 60L117.125 50H146.833L176.542 30L206.25 40L235.958 50H265.667L295.375 60L325.083 70L354.792 60L384.5 50L414.208 30L443.917 10L473.625 20L503.333 40L533.042 50L562.75 40L592.458 50L622.167 60L651.875 70H681.583L711.292 60H741" stroke-width="3" stroke="#14745A"/>
+<path id="Vector_6" d="M741 64C743.209 64 745 62.2091 745 60C745 57.7909 743.209 56 741 56C738.791 56 737 57.7909 737 60C737 62.2091 738.791 64 741 64Z" fill="#145645"/>
+</g>
+</svg>

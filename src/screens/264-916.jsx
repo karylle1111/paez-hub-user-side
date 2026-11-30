@@ -114,7 +114,7 @@ export default function MidtermExaminationInstructionsPolished() {
                   <img alt="" className="screen-264-916-img-2" src={imgClipboardList} />
                 </div>
                 <p className="screen-264-916-p-10" data-node-id="264:968">
-                  30 questions
+                  1 question
                 </p>
               </div>
             </div>
@@ -160,7 +160,7 @@ export default function MidtermExaminationInstructionsPolished() {
                 Keep an eye on the timer
               </p>
               <p className="screen-264-916-p-15" data-node-id="264:984">
-                You have 20 minutes for 30 questions. Your answers are submitted when time ends.
+                You have 20 minutes for one question. Your response is submitted when time ends.
               </p>
             </div>
           </div>

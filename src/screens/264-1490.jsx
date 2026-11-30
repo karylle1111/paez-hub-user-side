@@ -177,7 +177,7 @@ export default function MidtermExaminationSubmissionResultPolished() {
                 Exam format
               </p>
               <p className="screen-264-1490-p-16" data-node-id="264:1565">
-                20 minutes · 30 questions
+                20 minutes · 1 question
               </p>
             </div>
             <div className="screen-264-1490-summary-detail" data-node-id="264:1566" data-name="Summary detail">
