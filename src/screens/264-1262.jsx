@@ -82,7 +82,7 @@ export default function StudentAccountCreatedPolished() {
             </div>
             <div className="screen-264-1262-account-detail" data-node-id="264:1301" data-name="Account detail">
               <p className="screen-264-1262-p-10" data-node-id="264:1302">
-                STUDENT NUMBER
+                LEARNER REFERENCE NUMBER
               </p>
               <p className="screen-264-1262-p-11" data-node-id="264:1303">
                 2024-00123-MN-0
@@ -90,7 +90,7 @@ export default function StudentAccountCreatedPolished() {
             </div>
             <div className="screen-264-1262-account-detail" data-node-id="264:1304" data-name="Account detail">
               <p className="screen-264-1262-p-10" data-node-id="264:1305">
-                USERNAME / E-MAIL
+                GMAIL ADDRESS
               </p>
               <p className="screen-264-1262-p-11" data-node-id="264:1306">
                 mikael@iskolarngbayan.pup.edu.ph

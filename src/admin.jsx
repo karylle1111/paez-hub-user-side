@@ -1,9 +1,9 @@
-﻿const adminClasses = [
+const adminClasses = [
   ["PC","Pre-Calculus","STEM-A","PRECAL-101",30],
   ["GP","General Physics 1","STEM-A","PHYS-101",30],
   ["GC","General Chemistry 1","STEM-B","CHEM-101",32],
   ["BM","Business Mathematics","ABM-A","BMATH-101",28],
-];
+].map(entry=>[...entry,{grade:"Grade 11",strand:entry[2].split("-")[0],createdAt:Date.now()}]);
 const adminStudents = [
   ["MA","Alcantara, Mark","Submitted","Submitted · 10:42 AM"],
   ["RB","Bautista, Rina","In progress","Question 14 of 20"],
@@ -66,7 +66,7 @@ function AdminStudent({student,detail,children}) {
   </div>;
 }
 
-function AdminPortal({sync,onSyncPending,onRequestLogout}) {
+function AdminPortal({sync,onSyncPending,onRequestLogout,catalog,setCatalog,assessments,setAssessments,materials,setMaterials,results,accounts,facultyName,issue,log,issueCode}) {
   const [page,setPage] = React.useState("Home");
   const [subject,setSubject] = React.useState(0);
   const [query,setQuery] = React.useState("");
@@ -79,33 +79,28 @@ function AdminPortal({sync,onSyncPending,onRequestLogout}) {
   const [notificationFilter,setNotificationFilter] = React.useState("All");
   const [unread,setUnread] = React.useState(3);
   const [cleared,setCleared] = React.useState(false);
-  const [materials,setMaterials] = React.useState([
-    {title:"Functions and Their Graphs.pdf",visible:true,subject:0},
-    {title:"Trigonometric Identities Guide.pdf",visible:true,subject:0},
-    {title:"Conic Sections Practice.pdf",visible:false,subject:0},
-  ]);
-  const [assessments,setAssessments] = React.useState([
-    {title:"Midterm Examination",grade:"60% submitted",state:"Active",subject:0},
-    {title:"Functions and Graphs Worksheet",grade:"28/30 avg",state:"Completed",subject:0},
-    {title:"Final Examination",grade:"–",state:"Draft",subject:0},
-  ]);
   const [recordAssessment,setRecordAssessment] = React.useState("Midterm Examination");
-  const [file,setFile] = React.useState(null);
+  const [files,setFiles] = React.useState([]);
+  const [materialTarget,setMaterialTarget] = React.useState(0);
   const [materialTitle,setMaterialTitle] = React.useState("");
   const [preview,setPreview] = React.useState(null);
   const [previewUrl,setPreviewUrl] = React.useState("");
-  const [draft,setDraft] = React.useState({title:"Functions mastery quiz",type:"Quiz",minutes:"30",instructions:"Choose the best answer for each question. Work independently and submit before the timer ends."});
+  const [editingAssessment,setEditingAssessment] = React.useState(null);
   const dialogRef = React.useRef(null);
   const title = page==="Students" && selected ? "Student actions" : page;
-  const [,className,section,classCode,enrollment] = adminClasses[subject];
+  const [,className,section,classCode] = catalog[subject];
   const classLabel = className+" · "+section;
   const classWorkspace = adminClassTabs.includes(page);
-  const activeNav = classWorkspace || ["Upload material","New assessment","Assessment questions","Material preview"].includes(page) ? "Classes" : page==="Exam Monitor" ? "Home" : page;
-  const records = subject===0 && recordAssessment==="Midterm Examination" ? adminResults : [];
+  const activeNav = classWorkspace || ["Upload material","New assessment","Material preview"].includes(page) ? "Classes" : page==="Exam Monitor" ? "Home" : page;
+  const recordedAssessment=assessments.find(item=>item.id===recordAssessment);
+  const assessmentName=recordedAssessment?.title || recordAssessment;
+  const records = recordedAssessment?.subject===subject ? Object.entries(results).flatMap(([student,items])=>{
+    const result=items[recordAssessment];
+    return result ? [[accounts[student]?.name || "Demo student",result.score+"/"+result.total,result.expired ? "Timed out" : "Submitted"]] : [];
+  }) : subject===0 && recordAssessment==="Midterm Examination" ? adminResults : [];
   const examTitle = "Midterm Examination - "+(closed?"Closed":"Active");
   const trimmedTitle = materialTitle.trim();
   const currentMaterial = materials.find(item=>item.title===preview?.title && item.subject===preview?.subject);
-  const pdfTitle = /\.pdf$/i.test(trimmedTitle) ? trimmedTitle : trimmedTitle+".pdf";
   const monitorStudents = adminStudents.map(student=>unlocked.includes(student.number)
     ? {...student,status:"In progress",detail:"Session unlocked"} : student);
 
@@ -127,7 +122,8 @@ function AdminPortal({sync,onSyncPending,onRequestLogout}) {
 
   function go(next) {
     if(next==="Upload material") {
-      setFile(null);
+      setFiles([]);
+      setMaterialTarget(subject);
       setMaterialTitle("");
     }
     setPage(next);
@@ -140,7 +136,7 @@ function AdminPortal({sync,onSyncPending,onRequestLogout}) {
   function complete(name,value) { setDialog({name,value}); }
   function exportRecords() {
     const csv = ["Student,Subject,Assessment,Score,Status",...records.map(([name,score,state])=>
-      [name,className,recordAssessment,score,state].map(value=>'"'+String(value).replaceAll('"','""')+'"').join(","))].join("\r\n");
+      [name,className,assessmentName,score,state].map(csvCell).join(","))].join("\r\n");
     const url = URL.createObjectURL(new Blob([csv],{type:"text/csv;charset=utf-8"}));
     const link = document.createElement("a");
     link.href=url;
@@ -149,19 +145,47 @@ function AdminPortal({sync,onSyncPending,onRequestLogout}) {
     setTimeout(()=>URL.revokeObjectURL(url),1000);
     setDialog(null);
   }
-  function publishMaterial(event) {
+  async function publishMaterial(event) {
     event.preventDefault();
-    if(!file) {setStatus("Choose a PDF file first.");return;}
+    if(!files.length) {setStatus("Choose at least one PDF file.");return;}
     const fields = new FormData(event.currentTarget);
-    if(!trimmedTitle) {setStatus("Enter a material title.");return;}
-    const material = {title:pdfTitle,description:fields.get("description"),file,visible:true,subject};
-    setMaterials(items=>[material,...items.filter(item=>item.title!==material.title || item.subject!==subject)]);
+    if(!trimmedTitle || classLifecycle(catalog[materialTarget])!=="Active") {setStatus("Enter a material title and select an active class.");return;}
+    try {
+      const headers=await Promise.all(files.map(file=>file.slice(0,5).text()));
+      if(headers.some(header=>header!=="%PDF-")) {setStatus("Each attachment must be a valid PDF file.");return;}
+    } catch {setStatus("Could not read the selected files.");return;}
+    const material = {title:trimmedTitle,description:fields.get("description").trim(),files,file:files[0],visible:true,subject:materialTarget};
+    setMaterials(items=>[material,...items.filter(item=>item.title!==material.title || item.subject!==materialTarget)]);
     setPreview(material);
+    setSubject(materialTarget);
+    log("Uploaded material",material.title+" · "+classTitle(catalog[materialTarget]));
     complete("Material published",material.title);
   }
-  function publishAssessment() {
-    setAssessments(items=>[...items,{...draft,grade:"0% submitted",state:"Active",subject}]);
-    complete("Assessment published",draft.title);
+  function startAssessment(item) {
+    setEditingAssessment(item || null);
+    go("New assessment");
+  }
+  function storeAssessment(draft,publish) {
+    const assessment = {
+      ...draft,
+      title:draft.title.trim(),
+      state:publish ? "Published" : "Draft",
+      grade:publish ? "0% submitted" : "–"
+    };
+    setAssessments(items=>{
+      const index=items.findIndex(item=>item.id===assessment.id || item===editingAssessment);
+      return index<0 ? [...items,assessment] : items.map((item,i)=>i===index ? assessment : item);
+    });
+    setEditingAssessment(assessment);
+    setSubject(assessment.subject);
+    if(publish) {
+      log("Published assessment",assessment.title+" · "+classTitle(catalog[assessment.subject]));
+      go("Assessments");
+      complete("Assessment published",assessment.title);
+    } else {
+      go("Assessments");
+      setStatus("Assessment draft saved.");
+    }
   }
   const tabs = (items,active,choose) => <div className="admin-tabs">{items.map(item=>
     <AdminButton key={item} tone={item===active?"primary":""} aria-pressed={item===active} onClick={()=>choose(item)}>{item}</AdminButton>)}</div>;
@@ -170,7 +194,7 @@ function AdminPortal({sync,onSyncPending,onRequestLogout}) {
   const monitorStats = [["Submitted",18,"present"],["In progress",8+unlocked.length],["Not started",3],["Locked",1-unlocked.length,"absent"]];
   const showExamPreview = (filter,total)=>setDialog({name:"Exam Monitor",filter,total});
   const closeExam = <AdminButton tone="danger" disabled={closed} onClick={()=>open("Close examination")}>Force Close Exam</AdminButton>;
-  const quickActions = [["Generate Access Code",()=>open("Generate access code")],["Upload Material",()=>go("Upload material")],["New Assessment",()=>go("New assessment")]];
+  const quickActions = [["Generate Access Code",()=>open("Generate access code")],["Upload Material",()=>go("Upload material")],["New Assessment",()=>startAssessment()]];
   const nav = name => <button key={name} type="button" onClick={()=>go(name)} aria-current={activeNav===name?"page":undefined}>
     <span><AdminIcon name={name}/></span>{name}</button>;
   const studentActions = student => <div className="admin-student-actions">
@@ -203,9 +227,9 @@ function AdminPortal({sync,onSyncPending,onRequestLogout}) {
       </>;
       break;
     case "Classes":
-      content=<div className="admin-grid admin-classes">{adminClasses.map(([initials,name,group,code,count],index)=><button key={code} className="admin-class" onClick={()=>{setSubject(index);go("Students");}}>
-        <span className="admin-avatar">{initials}</span><div><small>{group}</small><h2>{name}</h2><p>Class Code: {code}</p><p className="admin-mobile-only">{count} Enrolled Students</p></div><span className="admin-mobile-only">›</span>
-      </button>)}</div>;
+      content=<><div><AdminButton tone="primary" onClick={()=>open("Create class")}>Create class</AdminButton></div><div className="admin-grid admin-classes">{catalog.map((entry,index)=>classLifecycle(entry)==="Active" && <button key={entry[3]} className="admin-class" onClick={()=>{setSubject(index);go("Students");}}>
+        <span className="admin-avatar">{entry[0]}</span><div><small>{entry[5].grade} · {entry[2]}</small><h2>{entry[1]}</h2><p>{entry[5].description}</p><p>{entry[5].day} {entry[5].start} {entry[5].end && "– "+entry[5].end}</p><p>{entry[4]} enrolled students</p></div><span className="admin-mobile-only">›</span>
+      </button>)}</div></>;
       break;
     case "Students":
       content=<AdminCard className="admin-list admin-students">
@@ -226,25 +250,27 @@ function AdminPortal({sync,onSyncPending,onRequestLogout}) {
       </AdminCard>;
       break;
     case "Assessments":
-      content=<AdminCard className="admin-list admin-resource-list"><AdminButton tone="outline" onClick={()=>go("New assessment")}>+ Create Task</AdminButton>
+      content=<AdminCard className="admin-list admin-resource-list"><AdminButton tone="outline" onClick={()=>startAssessment()}>+ New assessment</AdminButton>
         <div className="admin-rows">{assessments.filter(item=>item.subject===subject).map((item,index)=>{
-          const isMidterm=item.title==="Midterm Examination";
-          return <div key={index} className="admin-row admin-resource"><strong>{isMidterm?<button onClick={()=>go("Exam Monitor")}>{item.title}</button>:item.title}</strong><span className="admin-detail">Grade: {item.grade}</span><span className="admin-pill">{isMidterm&&closed?"Closed":item.state}</span></div>;
-        })}{!assessments.some(item=>item.subject===subject) && <p>No assessments published.</p>}</div>
+          const isMidterm=!item.id && item.title==="Midterm Examination";
+          const state=item.state==="Published" ? Date.now()<scheduleTime(item.start) ? "Scheduled" : Date.now()<scheduleTime(item.end) ? "Active" : "Closed" : isMidterm&&closed ? "Closed" : item.state;
+          return <div key={item.id ?? index} className="admin-row admin-resource"><strong>{item.state==="Draft" ? <button type="button" aria-label={"Edit draft: "+(item.title || "Untitled assessment")} onClick={()=>startAssessment(item)}>{item.title || "Untitled assessment"}</button> : isMidterm?<button onClick={()=>go("Exam Monitor")}>{item.title}</button>:item.title}</strong><span className="admin-detail">{item.state==="Draft" ? "Continue editing" : "Grade: "+item.grade}</span><span className="admin-pill">{state}</span></div>;
+        })}{!assessments.some(item=>item.subject===subject) && <p>No assessments yet.</p>}</div>
       </AdminCard>;
       break;
     case "Records":
       content=<>
         <AdminCard className="admin-record-filters"><AdminLabel>Filter &amp; export</AdminLabel><div>
-          <AdminField label="Filter by subject"><select value={subject} onChange={event=>{setSubject(Number(event.target.value));setRecordAssessment("Midterm Examination");}}>{adminClasses.map((entry,index)=><option value={index} key={entry[3]}>{entry[1]}</option>)}</select></AdminField>
-          <AdminField label="Section"><select value={section} onChange={event=>setSubject(adminClasses.findIndex(entry=>entry[2]===event.target.value))}>{[...new Set(adminClasses.map(entry=>entry[2]))].map(group=><option key={group}>{group}</option>)}</select></AdminField>
-          <AdminField label="Assessment"><select value={recordAssessment} onChange={event=>setRecordAssessment(event.target.value)}>{[...new Set(["Midterm Examination",...assessments.filter(item=>item.subject===subject).map(item=>item.title)])].map(name=><option key={name}>{name}</option>)}</select></AdminField>
+          <AdminField label="Filter by subject"><select value={subject} onChange={event=>{setSubject(Number(event.target.value));setRecordAssessment("Midterm Examination");}}>{catalog.map((entry,index)=><option value={index} key={entry[3]}>{entry[1]}</option>)}</select></AdminField>
+          <AdminField label="Section"><select value={section} onChange={event=>setSubject(catalog.findIndex(entry=>entry[2]===event.target.value))}>{[...new Set(catalog.map(entry=>entry[2]))].map(group=><option key={group}>{group}</option>)}</select></AdminField>
+          <AdminField label="Assessment"><select value={recordAssessment} onChange={event=>setRecordAssessment(event.target.value)}><option value="Midterm Examination">{subject===0 ? "Midterm Examination" : "Select an assessment"}</option>
+            {assessments.filter(item=>item.subject===subject&&item.id&&item.state==="Published").map(item=><option key={item.id} value={item.id}>{item.title}</option>)}</select></AdminField>
           <AdminButton tone="success" onClick={()=>open("Export records")}>Download CSV Spreadsheet</AdminButton>
         </div></AdminCard>
         <AdminCard><AdminLabel>Live data</AdminLabel><h2>Preview Results</h2>
           {records.length>0 && <div className="admin-record-scroll" role="region" aria-label="Assessment results" tabIndex={0}>
             <table className="admin-table"><thead><tr>{["Student","Subject","Assessment","Score","Status"].map(value=><th scope="col" key={value}>{value}</th>)}</tr></thead>
-              <tbody>{records.map(([name,score,state])=><tr key={name}><th scope="row">{name}</th><td>Pre-Calc</td><td>Midterm</td><td>{score}</td><td><span className={"admin-pill "+(state==="Passed"?"present":"")}>{state}</span></td></tr>)}</tbody></table>
+              <tbody>{records.map(([name,score,state],index)=><tr key={index}><th scope="row">{name}</th><td>{className}</td><td>{assessmentName}</td><td>{score}</td><td><span className={"admin-pill "+(state==="Passed"?"present":"")}>{state}</span></td></tr>)}</tbody></table>
           </div>}
           {!records.length && <p>No results for the selected filters.</p>}
         </AdminCard>
@@ -299,52 +325,31 @@ function AdminPortal({sync,onSyncPending,onRequestLogout}) {
     case "Upload material":
       content=<>{back("Home","Home")}{intro("Upload material","Share a PDF with your class through the Hub.")}
         <form className="admin-grid admin-editor" onSubmit={publishMaterial}>
-          <AdminCard><AdminLabel>Material details</AdminLabel><AdminField label="Subject & section" value={classLabel} readOnly/><AdminField label="Material title" name="title" placeholder="Functions and Their Graphs" value={materialTitle} onChange={event=>setMaterialTitle(event.target.value)} required/><AdminField label="Description"><textarea name="description" placeholder="Describe this material"/></AdminField></AdminCard>
-          <div className="admin-stack"><AdminCard><AdminLabel>PDF document</AdminLabel>
-            {file&&<><h3>{file.name}</h3><p>PDF document · {(file.size/1024**2).toFixed(1)} MB · Ready to upload</p></>}
+          <AdminCard><AdminLabel>Material details</AdminLabel><ClassTarget classes={catalog} value={materialTarget} onChange={setMaterialTarget}/><AdminField label="Material title" name="title" maxLength={99} value={materialTitle} onChange={event=>setMaterialTitle(event.target.value)} required/><AdminField label="Description"><textarea name="description" maxLength={500}/></AdminField></AdminCard>
+          <div className="admin-stack"><AdminCard><AdminLabel>PDF documents</AdminLabel><p>Up to 3 PDFs, 20 MB each.</p>
+            {files.map((item,index)=><p key={index}>{item.name} · {(item.size/1024**2).toFixed(1)} MB</p>)}
             <label className="admin-material-file">
-              {file ? "Choose another file" : "Choose PDF file"}
-              <input className="visually-hidden" type="file" accept=".pdf,application/pdf" onChange={event=>{
-                const next=event.target.files[0];
-                if(next&&!/\.pdf$/i.test(next.name)){
+              {files.length ? "Replace files" : "Choose PDF files"}
+              <input className="visually-hidden" type="file" multiple accept=".pdf,application/pdf" onChange={event=>{
+                const next=Array.from(event.target.files);
+                if(next.length>3 || next.some(item=>!/\.pdf$/i.test(item.name) || (item.type && item.type!=="application/pdf") || item.size>20971520 || !item.size)){
                   event.target.value="";
-                  setFile(null);
-                  setStatus("Choose a PDF file.");
+                  setFiles([]);
+                  setStatus("Choose up to 3 PDF files, each at most 20 MB.");
                   return;
                 }
-                setFile(next||null);
+                setFiles(next);
               }}/>
             </label>
           </AdminCard>
-          {file&&materials.some(item=>item.subject===subject&&item.title===pdfTitle)&&
-            <p className="admin-inset">An existing material has this title. Publishing will replace its PDF and keep it visible to students.</p>}
-          <AdminCard><AdminLabel>Availability</AdminLabel><AdminField label="Publish to" value={"All "+enrollment+" students in "+section} readOnly/></AdminCard>
+          {files.length>0 && materials.some(item=>item.subject===materialTarget&&item.title===trimmedTitle)&&
+            <p className="admin-inset">Publishing will replace the files on the existing material with this title.</p>}
           <AdminButton type="submit" tone="primary">Publish material</AdminButton><AdminButton tone="soft" onClick={()=>go("Modules")}>Cancel</AdminButton></div>
         </form></>;
       break;
     case "New assessment":
-      content=<>{intro("New assessment","Set the details before adding your questions.")}
-        <form className="admin-grid admin-editor" onSubmit={event=>{event.preventDefault();if(draft.title.trim())go("Assessment questions");}}>
-          <AdminCard><AdminLabel>Assessment details</AdminLabel><AdminField label="Subject & section" value={classLabel} readOnly/>
-            <AdminField label="Assessment title" required value={draft.title} onChange={event=>setDraft({...draft,title:event.target.value})}/>
-            <AdminField label="Type"><select value={draft.type} onChange={event=>setDraft({...draft,type:event.target.value})}><option>Quiz</option><option>Examination</option><option>Worksheet</option></select></AdminField>
-            <AdminField label="Instructions"><textarea value={draft.instructions} onChange={event=>setDraft({...draft,instructions:event.target.value})}/></AdminField>
-          </AdminCard><div className="admin-stack"><AdminCard><AdminLabel>Schedule &amp; scoring</AdminLabel><AdminField label="Availability" value="Available immediately after publishing" readOnly/>
-            <AdminField label="Time limit (minutes)" type="number" min="1" required value={draft.minutes} onChange={event=>setDraft({...draft,minutes:event.target.value})}/>
-            <AdminField label="Scoring" value="5 points per question · 10 points total" readOnly/></AdminCard>
-            <AdminButton type="submit" tone="primary">Continue to questions</AdminButton><AdminButton tone="soft" onClick={()=>go("Assessments")}>Cancel</AdminButton>
-          </div>
-        </form></>;
-      break;
-    case "Assessment questions":
-      content=<>{intro("Review questions","2 multiple-choice questions · 10 points total")}<div className="admin-grid admin-editor">
-        <div className="admin-stack">{[
-          ["What is the domain of f(x) = 1 / (x − 2)?",["All real numbers","All real numbers except 2","x > 2 only","x < 2 only"],"B"],
-          ["If f(x) = 2x + 3, what is f(4)?",["7","8","11","14"],"C"],
-        ].map(([question,choices,answer],index)=><AdminCard key={question}><AdminLabel>Question {index+1} · 5 points</AdminLabel><h3>{question}</h3><ol type="A">{choices.map(choice=><li key={choice}>{choice}</li>)}</ol><p className="admin-inset">Correct answer: {answer}</p></AdminCard>)}</div>
-        <div className="admin-stack"><AdminCard><AdminLabel>Publishing summary</AdminLabel><p>{classLabel}<br/>{draft.minutes}-minute time limit · {enrollment} enrolled students</p></AdminCard>
-          <AdminButton tone="primary" onClick={publishAssessment}>Publish assessment</AdminButton><AdminButton tone="soft" onClick={()=>go("New assessment")}>Edit assessment details</AdminButton></div>
-      </div></>;
+      content=<AssessmentEditor initial={editingAssessment} catalog={catalog} subject={subject}
+        onSave={storeAssessment} onExit={()=>go("Assessments")}/>;
       break;
     case "Material preview":
       content=<>{intro("Material preview",preview?.title)}<div className="admin-grid admin-editor">
@@ -354,6 +359,9 @@ function AdminPortal({sync,onSyncPending,onRequestLogout}) {
           <p className="admin-inset">Example<br/>f(x) = 2x + 3<br/>When x = 4, f(4) = 11.</p><h3>02 Reading a graph</h3><p>The horizontal axis shows the input x. The vertical axis shows the output f(x).</p><h3>03 Check your understanding</h3><p>Find the domain of f(x) = 1 / (x − 2). Explain why x = 2 is excluded.</p></> :
           <p>No PDF is attached to this sample material.</p>}</AdminCard>
         <div className="admin-stack"><p className="admin-inset">{currentMaterial?.visible?"Visible to students":"Hidden from students"}</p>
+          {preview?.files?.length>1 && <AdminField label="View attachment"><select value={preview.files.indexOf(preview.file)} onChange={event=>setPreview({...preview,file:preview.files[Number(event.target.value)]})}>
+            {preview.files.map((item,index)=><option key={index} value={index}>{item.name}</option>)}
+          </select></AdminField>}
           {currentMaterial && <AdminButton tone="soft" onClick={()=>setMaterials(items=>items.map(item=>
             item===currentMaterial ? {...item,visible:!item.visible} : item))}>
             {currentMaterial.visible?"Hide from students":"Show to students"}
@@ -378,13 +386,20 @@ function AdminPortal({sync,onSyncPending,onRequestLogout}) {
       <header className="admin-header">
         <span className="admin-mobile-mark"><img src="/assets/paez-mobile-mark.svg" alt=""/></span>
         <div><p>Admin Portal</p><h1>{title}</h1></div>
-        <div className="admin-hub"><button type="button" aria-label="Notifications" onClick={()=>go("Notifications")}><AdminIcon name="Notifications"/>{page==="Notifications"&&unread>0&&<span>{unread}</span>}</button><span><i/>Hub Connected</span></div>
+        <div className="admin-hub"><AdminButton tone="soft" onClick={issue}>Report an issue</AdminButton><button type="button" aria-label="Notifications" onClick={()=>go("Notifications")}><AdminIcon name="Notifications"/>{page==="Notifications"&&unread>0&&<span>{unread}</span>}</button></div>
       </header>
       {classWorkspace && <div className="admin-class-tabs">{back("All subjects","Classes")}{tabs(adminClassTabs,page,go)}</div>}
       <div key={page} className="portal-page-content">{content}</div>
     </main>
     <dialog className={dialog?.name==="Clear notifications" ? "portal-dialog" : "admin-dialog"} ref={dialogRef} onCancel={()=>setDialog(null)} aria-labelledby={dialog?.name==="Clear notifications" ? "clear-notifications-title" : "admin-dialog-title"}>
-      {dialog?.name==="Clear notifications" ? <ClearNotifications onCancel={()=>setDialog(null)}
+      {dialog?.name==="Create class" ? <CreateClassForm classes={catalog} onCancel={()=>setDialog(null)} onCreate={entry=>{
+        setCatalog(items=>[...items,[...entry.slice(0,5),{...entry[5],faculty:facultyName}]]);log("Created class",classTitle(entry));setDialog(null);
+      }}/> : ["Generate access code","Issue Exemption Token"].includes(dialog?.name) ? <AccessCodeForm classes={catalog} subject={subject}
+        initialKind={dialog.name==="Issue Exemption Token" ? "makeup" : "pin"} onCancel={()=>setDialog(null)} onGenerate={data=>{
+        const code=issueCode(data);
+        if(code)complete(data.kind==="makeup" ? "Exemption token ready" : "Access code ready",{code,detail:classTitle(catalog[data.subject])+" · "+timestamp(data.start)+" – "+timestamp(data.end)+" PHT"});
+        return Boolean(code);
+      }}/> : dialog?.name==="Clear notifications" ? <ClearNotifications onCancel={()=>setDialog(null)}
         onConfirm={()=>{setUnread(0);setCleared(true);setDialog(null);}}/> : dialog?.name==="Exam Monitor" ? <>
         <h2 id="admin-dialog-title">Exam Monitor</h2>
         <p><strong>{dialog.filter} · {dialog.total}</strong></p>
@@ -403,7 +418,7 @@ function AdminPortal({sync,onSyncPending,onRequestLogout}) {
           <AdminButton tone="primary" disabled={!sync.pending} onClick={()=>{onSyncPending();setDialog(null);setStatus("Pending records synchronized.");}}>Start sync</AdminButton>
         </div>
       </> : dialog && <><AdminLabel>Admin Portal</AdminLabel><h2 id="admin-dialog-title">{dialog.name}</h2>
-        <AdminDialogBody dialog={dialog} classLabel={classLabel} recordAssessment={recordAssessment} onCancel={()=>setDialog(null)}
+        <AdminDialogBody dialog={dialog} classLabel={classLabel} recordAssessment={assessmentName} onCancel={()=>setDialog(null)}
           onComplete={complete} onGo={go} onExport={exportRecords} onCloseExam={()=>setClosed(true)}
           onUnlock={student=>{if(student.status==="Locked")setUnlocked(items=>items.includes(student.number)?items:[...items,student.number]);}}/>
       </>}
@@ -413,22 +428,145 @@ function AdminPortal({sync,onSyncPending,onRequestLogout}) {
 }
 
 
+const assessmentChoices = ["A","B","C","D"];
+
+function AssessmentEditor({initial,catalog,subject,onSave,onExit}) {
+  const [step,setStep] = React.useState(0);
+  const [draft,setDraft] = React.useState(()=>({
+    id:crypto.randomUUID(),title:"",type:assessmentTypes[0],minutes:"30",instructions:"",questions:[],subject,
+    start:"",end:"",asynchronous:true,shuffleQuestions:false,shuffleChoices:false,scoring:"uniform",uniformPoints:"1",...initial
+  }));
+  const [error,setError] = React.useState("");
+  const heading = React.useRef(null);
+  const points = draft.questions.reduce((sum,question)=>sum+assessmentPoints(draft,question),0);
+  const classLabel = classTitle(catalog[draft.subject]);
+  const enrollment = catalog[draft.subject][4];
+  const totals = draft.questions.length+" "+(draft.questions.length===1 ? "question" : "questions")+" · "+points+" "+(points===1 ? "point" : "points");
+  const steps = ["Settings","Questions","Review"];
+
+  React.useEffect(()=>{
+    heading.current?.focus({preventScroll:true});
+    window.scrollTo(0,0);
+  },[step]);
+
+  function update(field,value) {
+    setError("");
+    setDraft(current=>({...current,[field]:value}));
+  }
+  function updateQuestion(id,changes) {
+    update("questions",draft.questions.map(question=>question.id===id ? {...question,...changes} : question));
+  }
+  function addQuestion() {
+    update("questions",[...draft.questions,{id:crypto.randomUUID(),kind:"single",prompt:"",choices:["","","",""],answer:"",points:"1"}]);
+  }
+  function moveQuestion(index,offset) {
+    const questions = [...draft.questions];
+    [questions[index],questions[index+offset]] = [questions[index+offset],questions[index]];
+    update("questions",questions);
+  }
+  function changeStep(next) {
+    setError("");
+    setStep(next);
+  }
+  function submit(event) {
+    event.preventDefault();
+    if(!draft.title.trim() || !validWindow(draft.start,draft.end) || classLifecycle(catalog[draft.subject])!=="Active") {
+      setError("Enter a title, select an active class, and set an end time after the start time.");
+      return;
+    }
+    if(step===1 && !draft.questions.length) {
+      setError("Add at least one question before reviewing.");
+      return;
+    }
+    if(step===1 && draft.questions.some(question=>Array.isArray(question.answer) && !question.answer.length)) {
+      setError("Select at least one correct option for each multiple-response question.");
+      return;
+    }
+    if(step===2) onSave(draft,true);
+    else changeStep(step+1);
+  }
+
+  return <section className="admin-stack assessment-editor" aria-labelledby="assessment-editor-heading">
+    <div className="admin-buttons assessment-editor-top">
+      <AdminButton tone="admin-back" onClick={onExit}>‹ Assessments</AdminButton>
+      <AdminButton tone="soft" onClick={()=>onSave(draft,false)}>Save draft</AdminButton>
+    </div>
+    <ol className="assessment-steps" aria-label="Assessment creation progress">
+      {steps.map((label,index)=><li key={label} aria-current={step===index ? "step" : undefined}>{label}</li>)}
+    </ol>
+    <form className="admin-grid admin-editor" onSubmit={submit}>
+      <div className="admin-stack">
+        <AdminCard>
+          <AdminLabel>{classLabel}</AdminLabel>
+          <h2 id="assessment-editor-heading" tabIndex={-1} ref={heading}>{["Assessment settings","Build questions","Review and publish"][step]}</h2>
+          {step===0 && <>
+            <ClassTarget classes={catalog} value={draft.subject} onChange={value=>update("subject",value)}/>
+            <AdminField label="Assessment title" required maxLength={99} value={draft.title} onChange={event=>update("title",event.target.value)}/>
+            <AdminField label="Type"><select value={draft.type} onChange={event=>update("type",event.target.value)}>{assessmentTypes.map(type=><option key={type}>{type}</option>)}</select></AdminField>
+            <AdminField label="Instructions"><textarea maxLength={500} value={draft.instructions} onChange={event=>update("instructions",event.target.value)}/></AdminField>
+            <ScheduleFields start={draft.start} end={draft.end} onStart={event=>update("start",event.target.value)} onEnd={event=>update("end",event.target.value)}/>
+            <label><input type="checkbox" checked={draft.asynchronous} onChange={event=>update("asynchronous",event.target.checked)}/> Asynchronous assessment</label>
+            {draft.asynchronous && <AdminField label="Time limit (minutes)" type="number" min="1" max="300" step="1" required value={draft.minutes} onChange={event=>update("minutes",event.target.value)}/>}
+            <label><input type="checkbox" checked={draft.shuffleQuestions} onChange={event=>update("shuffleQuestions",event.target.checked)}/> Shuffle questions</label>
+            <label><input type="checkbox" checked={draft.shuffleChoices} onChange={event=>update("shuffleChoices",event.target.checked)}/> Shuffle answer options</label>
+            <AdminField label="Scoring"><select value={draft.scoring} onChange={event=>update("scoring",event.target.value)}><option value="uniform">Uniform points</option><option value="custom">Per-question points</option></select></AdminField>
+            {draft.scoring==="uniform" && <AdminField label="Points per question" type="number" min="1" step="1" required value={draft.uniformPoints} onChange={event=>update("uniformPoints",event.target.value)}/>}
+          </>}
+          {step===1 && <p>{totals}</p>}
+          {step===2 && <><h3>{draft.title.trim()}</h3><p>{draft.type} · {draft.asynchronous ? draft.minutes+" minutes · " : ""}{totals}</p><p>{timestamp(scheduleTime(draft.start))} – {timestamp(scheduleTime(draft.end))} PHT</p>{draft.instructions.trim() && <p className="assessment-instructions">{draft.instructions.trim()}</p>}</>}
+        </AdminCard>
+        {step===1 && <>
+          {draft.questions.map((question,index)=><AdminCard key={question.id} className="assessment-question">
+            <div className="admin-buttons assessment-question-header">
+              <h3>Question {index+1}</h3>
+              <div className="admin-buttons">
+                <AdminButton tone="soft" aria-label={"Move question "+(index+1)+" up"} disabled={index===0} onClick={()=>moveQuestion(index,-1)}>↑</AdminButton>
+                <AdminButton tone="soft" aria-label={"Move question "+(index+1)+" down"} disabled={index===draft.questions.length-1} onClick={()=>moveQuestion(index,1)}>↓</AdminButton>
+                <AdminButton tone="danger" onClick={()=>update("questions",draft.questions.filter(item=>item.id!==question.id))}>Remove</AdminButton>
+              </div>
+            </div>
+            <AdminField label="Question text" required pattern=".*\S.*" value={question.prompt} onChange={event=>updateQuestion(question.id,{prompt:event.target.value})}/>
+            <AdminField label="Question type"><select value={question.kind || "single"} onChange={event=>{
+              const kind=event.target.value;
+              updateQuestion(question.id,{kind,choices:kind==="boolean" ? ["True","False"] : kind==="text" ? [] : ["","","",""],answer:kind==="multiple" ? [] : ""});
+            }}>{Object.entries(questionTypes).map(([key,label])=><option key={key} value={key}>{label}</option>)}</select></AdminField>
+            <QuestionAnswerEditor question={question} update={changes=>updateQuestion(question.id,changes)}/>
+            {draft.scoring==="custom" && <AdminField label="Points" type="number" min="1" step="1" required value={question.points} onChange={event=>updateQuestion(question.id,{points:event.target.value})}/>}
+          </AdminCard>)}
+          <AdminButton tone="outline" onClick={addQuestion}>+ Add question</AdminButton>
+        </>}
+        {step===2 && <AdminCard className="assessment-preview">
+          <h3>Student preview</h3>
+          <ol>{draft.questions.map(question=><li key={question.id}>
+            <strong>{question.prompt.trim()}</strong><small>{questionTypes[question.kind || "single"]} · {assessmentPoints(draft,question)} points</small>
+            {question.choices.length>0 && <ol type="A">{question.choices.map((choice,index)=><li key={index}>{choice.trim()}</li>)}</ol>}
+          </li>)}</ol>
+        </AdminCard>}
+      </div>
+      <div className="admin-stack">
+        <AdminCard>
+          <h3>{step===2 ? "Publish to this class" : "Assessment summary"}</h3>
+          <p>{classLabel}<br/>{enrollment} enrolled students</p>
+          <p>{totals}</p>
+          {step===2 && <p>Students can start during the scheduled window.</p>}
+        </AdminCard>
+        {error && <p className="assessment-error" role="alert">{error}</p>}
+        <AdminButton type="submit" tone="primary">{["Continue to questions","Review assessment","Publish assessment"][step]}</AdminButton>
+        {step>0 && <AdminButton tone="soft" onClick={()=>changeStep(step-1)}>{step===1 ? "Back to settings" : "Back to questions"}</AdminButton>}
+      </div>
+    </form>
+  </section>;
+}
+
 function AdminDialogBody({dialog,classLabel,recordAssessment,onCancel,onComplete,onGo,onExport,onCloseExam,onUnlock}) {
   const {name,student,value} = dialog;
   const [copyStatus,setCopyStatus] = React.useState("");
   React.useEffect(()=>setCopyStatus(""),[dialog]);
-  const generate = prefix => prefix+"-"+Array.from(crypto.getRandomValues(new Uint8Array(3)),item=>item.toString(16).padStart(2,"0")).join("").toUpperCase();
   const form = (fields,action,submit,tone="primary") => <form onSubmit={event=>{event.preventDefault();action(new FormData(event.currentTarget));}}>
     {fields}<div className="admin-buttons"><AdminButton onClick={onCancel}>Cancel</AdminButton><AdminButton type="submit" tone={tone}>{submit}</AdminButton></div>
   </form>;
   const summary = student && <p className="admin-inset"><strong>{student.name}</strong><br/>{student.number} · {classLabel}</p>;
   switch(name) {
-    case "Generate access code":
-      return form(<><p>Create a temporary code for students to join this class.</p><AdminField label="Subject & section" value={classLabel} readOnly/>
-        <AdminField label="Valid for"><select name="expiry"><option>15 minutes</option><option>30 minutes</option><option>1 hour</option></select></AdminField></>,
-        fields=>onComplete("Access code ready",{code:generate("ACCESS"),detail:classLabel+" · "+fields.get("expiry")}),"Generate code");
-    case "Issue Exemption Token":
-      return form(<>{summary}<AdminField label="Reason"><textarea required name="reason"/></AdminField></>,()=>onComplete("Exemption token ready",{code:generate("EXEMPT"),detail:student.name}),"Issue token");
     case "Access code ready":
     case "Exemption token ready":
       return <><p>{value.detail}</p><output>{value.code}</output><div className="admin-buttons">

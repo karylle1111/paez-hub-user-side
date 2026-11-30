@@ -10,7 +10,6 @@ const TASKS = "264:644";
 const PROFILE = "264:764";
 const ACCOUNT_CREATED = "264:1262";
 const STAFF_SETUP = "staff-setup";
-const signInEmailPattern = /^[a-z0-9_+%-]+(?:\.[a-z0-9_+%-]+)*@(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$/i;
 const portalSections = {
   [HOME]: HOME,
   [CLASSES]: CLASSES, "264:483": CLASSES, "264:1036": CLASSES, "264:1948": CLASSES,
@@ -33,24 +32,18 @@ const contentText = value => React.Children.toArray(value).map(child =>
   typeof child === "string" || typeof child === "number" ? child : child.props ? contentText(child.props.children ?? child.props.slots) : ""
 ).join(" ").trim();
 
-function Field({ name, children, className, id, isClassCode, signup }) {
+function Field({ name, children, className, id, isClassCode }) {
   const sample = contentText(children);
   const isPassword = name === "Password Input" || /•/.test(sample);
-  const question = ["264:190","264:209","264:228"].indexOf(id) + 1;
-  const answer = ["264:203","264:222","264:241"].indexOf(id) + 1;
   const common = {
     className:"field-control",
-    "aria-label": question ? "Security question " + question : answer ? "Answer to security question " + answer : id==="264:179" ? "Password" : isClassCode ? "Class code" : isPassword ? "Password or security answer" : sample || "Input",
-    required: signup && id!=="264:146"
+    "aria-label": isClassCode ? "Class code" : isPassword ? "Password or security answer" : sample || "Input"
   };
-  const inputValidation = signup ? {minLength:id==="264:179" ? 8 : undefined, pattern:common.required ? ".*\\S.*" : undefined} : {};
   return <div className={className+" field-frame"} data-node-id={id}>
     {name === "Dropdown" ? <select {...common} defaultValue="">
       <option value="" disabled>{sample || "Select a security question"}</option>
-      <option>What was your childhood nickname?</option>
-      <option>What was the name of your first school?</option>
-      <option>What is a place you remember visiting?</option>
-    </select> : <input {...common} {...inputValidation} type={isPassword ? "password" : "text"} placeholder={isClassCode ? "Enter class code" : isPassword && /•/.test(sample) ? "Enter a value" : sample}/>}
+      {securityQuestions.map(question=><option key={question}>{question}</option>)}
+    </select> : <input {...common} type={isPassword ? "password" : "text"} placeholder={isClassCode ? "Enter class code" : isPassword && /•/.test(sample) ? "Enter a value" : sample}/>}
   </div>;
 }
 
@@ -78,6 +71,8 @@ function DesignNode({ tag, props, slots }) {
   const { page, action, seconds, answer, flag, confirmed, examResult, cleared, unread, filter } = state;
   const id=props["data-node-id"];
   const name=props["data-name"];
+  if(name==="Connection status" || ["264:263","264:401","264:486","264:647","264:767","264:1787","264:1844","264:1885","264:1951"].includes(id)) return null;
+  if(id==="264:117") return <SignupForm className={props.className} onBack={()=>action("264:118")} onCreate={state.completeSignup}/>;
   if(name==="dark simplified w/ bg" && page!==START && page!==SIGNUP){
     return React.createElement("button", {
       ...props,
@@ -89,15 +84,22 @@ function DesignNode({ tag, props, slots }) {
   }
   if(name==="No attachment") return <WorksheetFiles/>;
   if(name==="Text Input"||name==="Password Input"||name==="Dropdown"||name==="Sample input"){
-    return <Field id={id} name={name} className={props.className} signup={page===SIGNUP} isClassCode={id==="264:430"||id==="264:1980"}>{slots}</Field>;
+    return <Field id={id} name={name} className={props.className} isClassCode={id==="264:430"||id==="264:1980"}>{slots}</Field>;
   }
-  if(name==="Checkbox") return <input type="checkbox" id={page===SIGNUP ? "signup-terms" : undefined} required={page===SIGNUP} aria-label={page===START?"Remember me":"Accept terms"} className="portal-checkbox" data-node-id={id}/>;
-  if(id==="264:130") props={...props,onSubmit:event=>{event.preventDefault();state.completeSignup(event.currentTarget);}};
-  if(id==="264:253") return React.createElement(tag,{...props,type:"submit"},...slots);
+  if(name==="Checkbox") return <input type="checkbox" aria-label="Remember me" className="portal-checkbox" data-node-id={id}/>;
   if(page===ACCOUNT_CREATED) {
     if(id==="264:1300") slots=state.signupDetails?.name || slots;
     if(id==="264:1303") slots=state.signupDetails?.number || slots;
     if(id==="264:1306") slots=state.signupDetails?.username || slots;
+  }
+  if(state.studentAccount) {
+    if(id==="264:798")slots="Learner Reference Number";
+    if(id==="264:800")slots=state.studentAccount.lrn;
+    if(id==="264:804")slots="Gmail address";
+    if(id==="264:806" || id==="264:883")slots=state.studentAccount.email;
+    if(id==="264:879")slots=state.studentAccount.name.split(/\s+/).slice(0,2).map(part=>part[0]).join("").toUpperCase();
+    if(id==="264:882")slots=state.studentAccount.name;
+    if(id==="264:887")slots="Email verification pending";
   }
   if(name==="Reason input" || /textarea/i.test(name||"")) return <textarea aria-label="Reason" placeholder={contentText(slots)} className="portal-reason"/>;
   if(id==="264:1001"){
@@ -256,62 +258,55 @@ function StaffInviteSetup({invitations,onAccept,onBack}) {
   const [code,setCode] = React.useState("");
   const [invite,setInvite] = React.useState(null);
   const [error,setError] = React.useState("");
-  const [busy,setBusy] = React.useState(false);
-
-  async function submit(event) {
-    event.preventDefault();
-    if (busy) return;
-    const fields = new FormData(event.currentTarget);
-    if (!invite) {
-      const invitation = invitations[code.trim().toUpperCase()];
-      if (!invitation) return setError("Enter a valid, unused staff invite code.");
-      setError("");
-      setInvite(invitation);
-      return;
-    }
-    const name = fields.get("name").trim();
-    const password = fields.get("password");
-    if (!/^[\p{L}\p{M}][\p{L}\p{M} .'’\-]*$/u.test(name)) return setError("Enter your name using letters, spaces, apostrophes, or hyphens.");
-    if (password.length < 8 || !password.trim()) return setError("Use at least 8 characters for your password.");
-    if (password!==fields.get("confirm")) return setError("The passwords must match.");
-    setBusy(true);
-    setError("");
-    try {
-      const problem = await onAccept(code.trim().toUpperCase(), name, password);
-      if (problem) setError(problem);
-    } catch {
-      setError("Account setup is unavailable in this preview. Try again.");
-    } finally {
-      setBusy(false);
-    }
-  }
-
+  if(invite) return <SignupForm className="staff-setup" invite={invite} onBack={onBack}
+    onCreate={(fields,recovery)=>onAccept(code.trim().toUpperCase(),fields,recovery)}/>;
   return <section className="staff-setup">
     <p className="staff-setup-label">STAFF ACCESS</p>
-    <h1>{invite ? `Set up your ${invite.role} account` : "Accept a staff invite"}</h1>
-    <p>{invite ? "Your invite assigns your role and workspace." : "Enter the code shared by your Superadmin."}</p>
-    <form onSubmit={submit} key={invite ? "account" : "code"}>
-      {invite ? <>
-        <dl className="staff-invite-summary"><dt>Email</dt><dd>{invite.email}</dd><dt>Role</dt><dd>{invite.role}</dd>
-          <dt>Workspace</dt><dd>PAEZ Hub</dd></dl>
-        <label>Full name<input name="name" autoComplete="name" maxLength={100} required/></label>
-        <label>Password<input name="password" type="password" autoComplete="new-password" minLength={8} required/></label>
-        <label>Confirm password<input name="confirm" type="password" autoComplete="new-password" required/></label>
-      </> : <label>Invite code<input name="invite" value={code} onChange={event=>{setCode(event.target.value);setError("");}}
-        autoCapitalize="characters" spellCheck={false} required/></label>}
+    <h1>Accept a staff invite</h1>
+    <p>Enter the code shared by your Superadmin.</p>
+    <form onSubmit={event=>{
+      event.preventDefault();
+      const invitation=invitations[code.trim().toUpperCase()];
+      if(invitation)setInvite(invitation);
+      else setError("Enter a valid, unused staff invite code.");
+    }}>
+      <label>Invite code<input name="invite" value={code} onChange={event=>{setCode(event.target.value);setError("");}}
+        autoCapitalize="characters" spellCheck={false} required/></label>
       {error && <p className="staff-invite-error" role="alert">{error}</p>}
-      <button className="staff-invite-primary" type="submit" disabled={busy}>{invite ? "Create account" : "Continue"}</button>
-      <button className="access-role-switch" type="button" disabled={busy} onClick={onBack}>Back to sign-in</button>
+      <button className="staff-invite-primary" type="submit">Continue</button>
+      <button className="access-role-switch" type="button" onClick={onBack}>Back to sign-in</button>
     </form>
   </section>;
 }
-
 function Shell() {
   const [page,setPage]=React.useState(START);
   const [role,setRole]=React.useState("Student");
   const [staffSession,setStaffSession]=React.useState(null);
   const [staffInvitations,setStaffInvitations]=React.useState({});
   const [staffAccounts,setStaffAccounts]=React.useState({});
+  const [actor,setActor]=React.useState("");
+  const [catalog,setCatalog]=React.useState(()=>adminClasses);
+  const [assessments,setAssessments]=React.useState([
+    {title:"Midterm Examination",grade:"60% submitted",state:"Active",subject:0},
+    {title:"Functions and Graphs Worksheet",grade:"28/30 avg",state:"Completed",subject:0},
+    {title:"Final Examination",grade:"–",state:"Draft",subject:0}
+  ]);
+  const [materials,setMaterials]=React.useState([
+    {title:"Functions and Their Graphs.pdf",visible:true,subject:0},
+    {title:"Trigonometric Identities Guide.pdf",visible:true,subject:0},
+    {title:"Conic Sections Practice.pdf",visible:false,subject:0}
+  ]);
+  const [reports,setReports]=React.useState([]);
+  const [logs,setLogs]=React.useState([]);
+  const [accessCodes,setAccessCodes]=React.useState({});
+  const [makeupWindows,setMakeupWindows]=React.useState({});
+  const [backupSnapshots,setBackupSnapshots]=React.useState({});
+  const [memberships,setMemberships]=React.useState({});
+  const [results,setResults]=React.useState({});
+  const [utility,setUtility]=React.useState(null);
+  const [attempt,setAttempt]=React.useState(null);
+  const [clock,setClock]=React.useState(Date.now);
+  const utilityDialog=React.useRef(null);
   const [signupDetails,setSignupDetails]=React.useState(null);
   const [sync,setSync]=React.useState({pending:3,failed:1,assignment:null,lastSyncedAt:null});
   const [modal,setModal]=React.useState(null);
@@ -335,6 +330,40 @@ function Shell() {
   React.useEffect(()=>{
     document.title = "PAEZ Hub · " + (staffSession || (page===STAFF_SETUP ? "Staff" : page===START ? role : "Student")) + " Portal";
   },[staffSession,page,role]);
+  React.useEffect(()=>{
+    const timer=setInterval(()=>setClock(Date.now()),1000);
+    return ()=>clearInterval(timer);
+  },[]);
+  React.useEffect(()=>{
+    const expiring=catalog.map((entry,index)=>({entry,index,status:classLifecycle(entry,clock)}));
+    const autoArchived=expiring.filter(({entry,status})=>status==="Archived" && !entry[5].archivedAt);
+    const purging=expiring.filter(({entry,status})=>status==="Purged" && !entry[5].purged);
+    const accounts=Object.entries(staffAccounts).filter(([,account])=>account.deletedAt && clock-account.deletedAt>=30*dayMs);
+    if(autoArchived.length || purging.length) {
+      const purgeSet=new Set(purging.map(({index})=>index));
+      const archiveSet=new Set(autoArchived.map(({index})=>index));
+      setCatalog(items=>items.map((entry,index)=>purgeSet.has(index) ? ["","","",entry[3],0,{purged:true}] :
+        archiveSet.has(index) ? [...entry.slice(0,5),{...entry[5],archivedAt:clock}] : entry));
+      if(purgeSet.size) {
+        const removed=new Set(assessments.filter(item=>purgeSet.has(item.subject)).map(item=>item.id));
+        setAssessments(items=>items.filter(item=>!purgeSet.has(item.subject)));
+        setMaterials(items=>items.filter(item=>!purgeSet.has(item.subject)));
+        setResults(items=>Object.fromEntries(Object.entries(items).map(([student,submissions])=>[student,Object.fromEntries(Object.entries(submissions).filter(([id])=>!removed.has(id)))])));
+      }
+      for(const {entry} of autoArchived)log("Auto-archived class",classTitle(entry),"System");
+      if(purgeSet.size)log("Purged expired classes",String(purgeSet.size),"System");
+    }
+    if(accounts.length) {
+      const emails=new Set(accounts.map(([email])=>email));
+      setStaffAccounts(items=>Object.fromEntries(Object.entries(items).map(([email,account])=>[email,emails.has(email) ? {purged:true} : account])));
+      log("Purged expired accounts",String(emails.size),"System");
+    }
+  },[clock]);
+  React.useEffect(()=>{
+    const dialog=utilityDialog.current;
+    if(utility && !dialog.open)dialog.showModal();
+    if(!utility && dialog.open)dialog.close();
+  },[utility]);
 
   React.useEffect(()=>{
     if(modal && dialog.current && !dialog.current.open) dialog.current.showModal();
@@ -375,28 +404,68 @@ function Shell() {
   }
 
   async function signIn(username,password) {
-    if (role==="Student") return navigate(HOME);
-    const account = staffAccounts[username.toLowerCase()];
+    const email=username.trim().toLowerCase();
+    if(!gmailPattern.test(email))return "Enter an address ending in @gmail.com.";
+    const account = staffAccounts[email];
+    if (account && (account.suspended || account.deletedAt || account.purged)) return "This account is unavailable.";
     if (!account || account.role!==role || await staffPasswordDigest(password, account.salt)!==account.passwordDigest) {
       return "The email or password doesn’t match an account for this portal.";
     }
+    setActor(email);
+    if(role==="Student")return navigate(HOME);
     openStaffWorkspace();
+  }
+  function log(action,detail="",roleOverride) {
+    const role=roleOverride || staffSession || "Student";
+    setLogs(items=>[{id:crypto.randomUUID(),time:Date.now(),name:roleOverride || staffAccounts[actor]?.name || role,role,action,detail,environment:"Local preview"},...items]);
+  }
+  function issueCode(data) {
+    if(classLifecycle(catalog[data.subject])!=="Active")return null;
+    const prefix=data.kind==="makeup" ? "MAKEUP-" : "";
+    let code;
+    for(let i=0;i<100;i++){
+      const candidate=prefix+String(crypto.getRandomValues(new Uint32Array(1))[0]%10000).padStart(4,"0");
+      if(!accessCodes[candidate]) {code=candidate;break;}
+    }
+    if(!code)return null;
+    setAccessCodes(items=>({...items,[code]:data}));
+    log(data.kind==="makeup" ? "Issued makeup token" : "Generated classroom PIN",classTitle(catalog[data.subject]));
+    return code;
+  }
+  const studentKey=actor || "demo";
+  const studentClasses=memberships[studentKey] || (actor ? [] : [0]);
+  function joinWithCode(code) {
+    const access=accessCodes[code.toUpperCase()];
+    const now=Date.now();
+    if(!access || access.used || now<access.start || now>=access.end || classLifecycle(catalog[access.subject])!=="Active")return false;
+    if(!studentClasses.includes(access.subject)) {
+      setMemberships(items=>({...items,[studentKey]:[...studentClasses,access.subject]}));
+      setCatalog(items=>items.map((entry,index)=>index===access.subject ? [...entry.slice(0,4),entry[4]+1,entry[5]] : entry));
+    }
+    if(access.kind==="makeup") {
+      setAccessCodes(items=>({...items,[code.toUpperCase()]:{...access,used:true}}));
+      setMakeupWindows(items=>({...items,[studentKey]:{...items[studentKey],[access.subject]:access.end}}));
+    }
+    log("Redeemed classroom code",classTitle(catalog[access.subject]));
+    return true;
   }
 
   function createStaffInvite(role,email) {
     if (staffSession!=="Superadmin" || !["Admin","Superadmin"].includes(role)) return null;
-    if (Object.hasOwn(staffAccounts,email)) return null;
+    if (!gmailPattern.test(email) || Object.hasOwn(staffAccounts,email)) return null;
     const code = "PAEZ-" + crypto.randomUUID().replaceAll("-","").slice(0,16).toUpperCase();
     setStaffInvitations(items=>({...items,[code]:{role,email}}));
     return code;
   }
 
-  async function acceptStaffInvite(code,name,password) {
+  async function acceptStaffInvite(code,fields,recovery) {
     const invite = staffInvitations[code];
     if (!invite || Object.hasOwn(staffAccounts,invite.email)) return "This invite is no longer available.";
     const salt = crypto.randomUUID();
-    const passwordDigest = await staffPasswordDigest(password,salt);
-    setStaffAccounts(accounts=>({...accounts,[invite.email]:{role:invite.role,name,salt,passwordDigest}}));
+    const passwordDigest = await staffPasswordDigest(fields.password,salt);
+    const name=[fields.first,fields.middle,fields.last].map(value=>value.trim()).filter(Boolean).join(" ");
+    const recoveryHashes=await Promise.all(recovery.map(async ({question,answer})=>({question,digest:await staffPasswordDigest(normalizeRecovery(answer),salt)})));
+    setStaffAccounts(accounts=>({...accounts,[invite.email]:{role:invite.role,name,salt,passwordDigest,recovery:recoveryHashes}}));
     setStaffInvitations(items=>Object.fromEntries(Object.entries(items).filter(([,item])=>item.email!==invite.email)));
     setRole(invite.role);
     navigate(START);
@@ -405,9 +474,16 @@ function Shell() {
 
   function action(id){
     if(id==="264:872"){requestSignOut();return;}
+    if(id==="264:78"){setModal("account-recovery");return;}
     if(modules.has(id)){setNotice("This study module file has yet to be added.");return;}
     if(id==="264:432"||id==="264:1982"){
-      if(!document.querySelector('[aria-label="Class code"]')?.value.trim()){setNotice("Enter a class code first.");return;}
+      const code=document.querySelector('[aria-label="Class code"]')?.value.trim();
+      if(!code){setNotice("Enter a class code first.");return;}
+      if(actor || code.toUpperCase()!=="PRECAL-101") {
+        if(!joinWithCode(code)){setNotice("Enter a valid, active classroom code.");return;}
+        setNotice("Joined "+classTitle(catalog[accessCodes[code.toUpperCase()].subject])+".");
+        return;
+      }
     }
     if(id==="264:1642"||id==="264:1644"){setFilter(id==="264:1642"?"all":"unread");return;}
     if(id==="264:1648"){setUnread(0);return;}
@@ -419,6 +495,7 @@ function Shell() {
     if(id==="264:1461"&&!confirmed){setNotice("Confirm that you reviewed your answers before submitting.");return;}
     if(id==="264:1461"){submitExam(Date.now()>=deadline);return;}
     if(id==="264:1006"){
+      if(!studentClasses.includes(0) || classLifecycle(catalog[0])!=="Active"){setNotice("Join the class to access this examination.");return;}
       if(examResult){navigate(EXAM_RESULT);return;}
       if(document.querySelector('[aria-label="Exam code"]')?.value.trim().toUpperCase()!=="MIDTERM-DIT34"){
         setNotice("Enter the demo examination code shown above.");return;
@@ -442,16 +519,41 @@ function Shell() {
   const isAccountAccess = [START, SIGNUP, ACCOUNT_CREATED, STAFF_SETUP].includes(page);
   const isWorkspace = Object.hasOwn(portalSections, page);
   const layout = isAccountAccess ? "portal-access" : isWorkspace ? "portal-workspace" : "";
-  function completeSignup(form) {
-    const value=id=>form.querySelector(`[data-node-id="${id}"] input`).value.trim();
-    setSignupDetails({
-      name:["264:140","264:146","264:152"].map(value).filter(Boolean).join(" "),
-      number:value("264:161"),
-      username:value("264:170")
-    });
+  async function completeSignup(fields,recovery) {
+    const email=fields.email.trim().toLowerCase();
+    if(Object.hasOwn(staffAccounts,email))return "This email is already registered.";
+    if(Object.values(staffAccounts).some(account=>account.lrn===fields.lrn))return "This LRN is already registered.";
+    const salt=crypto.randomUUID();
+    const passwordDigest=await staffPasswordDigest(fields.password,salt);
+    const recoveryHashes=await Promise.all(recovery.map(async ({question,answer})=>({question,digest:await staffPasswordDigest(normalizeRecovery(answer),salt)})));
+    const name=[fields.first,fields.middle,fields.last].map(value=>value.trim()).filter(Boolean).join(" ");
+    setStaffAccounts(items=>({...items,[email]:{name,lrn:fields.lrn,role:"Student",salt,passwordDigest,recovery:recoveryHashes}}));
+    setSignupDetails({name,number:fields.lrn,username:email});
     navigate(ACCOUNT_CREATED);
   }
-  const context={page,action,role,signIn,signupDetails,completeSignup,openStaffWorkspace,openStaffInvite:()=>navigate(STAFF_SETUP),openStaffAccess:()=>setModal("staff"),goHome:()=>navigate(HOME),seconds,answer,flag,confirmed,examResult,cleared,unread,filter,worksheets,setWorksheets};
+  function submitIssue(data) {
+    const role=staffSession || "Student";
+    const reporter=staffAccounts[actor];
+    setReports(items=>[{...data,id:crypto.randomUUID(),number:items.length+1,reporter:reporter?.name || role,
+      role,section:catalog[studentClasses[0]]?.[2],environment:"Local preview",time:Date.now(),status:"Open",notes:""},...items]);
+    log("Submitted issue report",data.kind);
+    setUtility(null);
+    setNotice("Report sent to Superadmin.");
+  }
+  async function verifyActor(password) {
+    const account=staffAccounts[actor];
+    return Boolean(account && await staffPasswordDigest(password,account.salt)===account.passwordDigest);
+  }
+  function finishAssessment(result) {
+    setResults(items=>({...items,[studentKey]:{...items[studentKey],[attempt.id]:result}}));
+    log("Submitted assessment",attempt.title);
+    setAttempt(null);
+  }
+  const signedInAccount=staffAccounts[actor];
+  const studentAccount=signedInAccount?.role==="Student" ? {name:signedInAccount.name,lrn:signedInAccount.lrn,email:actor} : null;
+  const context={page,action,role,signIn,signupDetails,completeSignup,studentAccount,
+    openStaffWorkspace:()=>{setActor("");if(role==="Student")navigate(HOME);else openStaffWorkspace();},
+    openStaffInvite:()=>navigate(STAFF_SETUP),openStaffAccess:()=>setModal("staff"),goHome:()=>navigate(HOME),seconds,answer,flag,confirmed,examResult,cleared,unread,filter,worksheets,setWorksheets};
   function requestSignOut() {
     setConfirmSignOut(true);
   }
@@ -459,9 +561,17 @@ function Shell() {
     const lastSyncedAt = new Date();
     setSync(previous=>previous.pending ? {...previous,pending:0,lastSyncedAt} : previous);
   }
+  function previewBackup(kind) {
+    setBackupSnapshots(items=>({...items,[kind]:{time:Date.now(),count:sync.pending}}));
+    syncPendingRecords();
+    log("Requested preview backup",kind);
+  }
   function signOut() {
     setConfirmSignOut(false);
     setStaffSession(null);
+    setActor("");
+    setUtility(null);
+    setAttempt(null);
     setSignupDetails(null);
     setRole("Student");
     navigate(START);
@@ -474,6 +584,10 @@ function Shell() {
           <Screen key={page===START ? role : page}/>}
         {isAccountAccess && <DesktopBrand role={page===START ? role : page===STAFF_SETUP ? "Staff" : "Student"}/>}
       </main>
+      {isWorkspace && ![EXAM,EXAM_REVIEW].includes(page) && <div className="spec-student-tools">
+        <AdminButton tone="soft" onClick={()=>setUtility("schoolwork")}>Class materials &amp; assessments</AdminButton>
+        <AdminButton tone="soft" onClick={()=>setUtility("issue")}>Report an issue</AdminButton>
+      </div>}
     </div>
     <dialog className={`portal-dialog${modal==="staff" ? " staff-dialog" : ""}`} ref={dialog} onCancel={()=>setModal(null)}
       aria-label={modal==="staff" ? undefined : "Portal dialog"}
@@ -498,16 +612,39 @@ function Shell() {
         <button type="button" className="staff-cancel" onClick={()=>setModal(null)}>Cancel</button>
       </section>}
       {Overlay&&<div className="portal-overlay"><Overlay key={modal}/></div>}
+      {modal==="account-recovery" && <AccountRecovery accounts={staffAccounts} role={role} onCancel={()=>setModal(null)} onReset={async(email,password)=>{
+        const digest=await staffPasswordDigest(password,staffAccounts[email].salt);
+        setStaffAccounts(items=>({...items,[email]:{...items[email],passwordDigest:digest}}));
+        setModal(null);
+        setNotice("Password reset. Sign in with your new password.");
+      }}/>}
       {modal==="clear"&&<ClearNotifications onCancel={()=>setModal(null)} onConfirm={()=>{setCleared(true);setUnread(0);setModal(null);}}/>}
       <input type="file" className="visually-hidden" ref={evidence} tabIndex={-1} accept=".pdf,.jpg,.jpeg,.png" onChange={e=>{const file=e.target.files[0];if(file)setNotice("Attachment selected: "+file.name);}}/>
     </dialog>
-    {notice&&<div className="portal-status" role="status">{notice}</div>}
   </State.Provider>;
 
   return <>
-    {staffSession==="Admin" ? <AdminPortal sync={sync} onSyncPending={syncPendingRecords} onRequestLogout={requestSignOut}/> :
+    {staffSession==="Admin" ? <AdminPortal sync={sync} onSyncPending={syncPendingRecords} onRequestLogout={requestSignOut}
+      catalog={catalog} setCatalog={setCatalog} assessments={assessments} setAssessments={setAssessments}
+      materials={materials} setMaterials={setMaterials} results={results} accounts={staffAccounts} facultyName={staffAccounts[actor]?.name || "Demo faculty"}
+      issue={()=>setUtility("issue")} log={log} issueCode={issueCode}/> :
       staffSession==="Superadmin" ? <SuperadminPortal sync={sync} setSync={setSync} onSyncPending={syncPendingRecords}
-        onCreateInvite={createStaffInvite} onRequestLogout={requestSignOut}/> : studentPortal}
+        onCreateInvite={createStaffInvite} onRequestLogout={requestSignOut}
+        governance={{catalog,setCatalog,memberships,accounts:staffAccounts,setAccounts:setStaffAccounts,reports,setReports,logs,log,clock,actor,verifyActor,assessments,results,backupSnapshots,previewBackup}}/> : studentPortal}
+    <dialog className="admin-dialog spec-utility" ref={utilityDialog} aria-label={utility==="issue" ? "Report an issue" : "Class materials and assessments"} onCancel={event=>{
+      if(attempt)event.preventDefault();
+      else setUtility(null);
+    }}>
+      {utility==="issue" && <IssueForm onClose={()=>setUtility(null)} onSubmit={submitIssue}/>}
+      {utility==="schoolwork" && (attempt ? <AssessmentAttempt key={attempt.id} assessment={attempt} onComplete={finishAssessment}/> :
+        <StudentSchoolwork catalog={catalog} memberships={studentClasses} assessments={assessments} materials={materials} makeup={makeupWindows[studentKey] || {}}
+          results={results[studentKey] || {}} clock={clock} onStart={item=>{
+            const now=Date.now();
+            const closing=Math.max(scheduleTime(item.end), makeupWindows[studentKey]?.[item.subject] || 0);
+            if(now>=scheduleTime(item.start) && now<closing && classLifecycle(catalog[item.subject])==="Active")setAttempt({...item,closing});
+          }} onJoin={joinWithCode} onClose={()=>setUtility(null)}/>)}
+    </dialog>
+    {notice&&<div className="portal-status" role="status">{notice}</div>}
     <SignOutDialog open={confirmSignOut} onCancel={()=>setConfirmSignOut(false)} onConfirm={signOut}/>
   </>;
 }

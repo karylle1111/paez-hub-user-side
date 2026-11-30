@@ -8,16 +8,16 @@ const superadminAlerts = [
   {id:"failed",category:"Synchronization",title:"STEM-A has a failed sync",detail:"An assessment submission timed out and needs to be retried.",time:"09:35",icon:"sync",label:"Open synchronization",destination:superadminSync},
 ];
 const superadminPrimary = [
-  ["Overview", "home", [[superadminHome]]],
+  ["Overview", "home", [[superadminHome],["Activity logs"]]],
   ["Hubs & Sync", "hubs", [[superadminHubs, "Local Hubs"], [superadminSync, "Synchronization"]]],
   ["People & Access", "people", [
-    ["Users & Academic Structure", "Users & Academics"], ["Admins & Permissions", "Admins & Permissions"],
+    ["Users & Academic Structure", "People directory"], ["Class archives"], ["Admins & Permissions", "Admins & Permissions"],
   ]],
   ["Storage & Data", "storage", [
-    ["Cloud & Storage", "Cloud Storage"], ["Backups & Recovery", "Backups & Recovery"], ["Data Lifecycle", "Data Lifecycle"],
+    ["Cloud & Storage", "Cloud settings"], ["Hardware settings"], ["Backups & Recovery", "Backups & Recovery"], ["Data Lifecycle", "Data Lifecycle"],
   ]],
   ["Governance", "shield", [
-    ["Security & Audit Logs", "Security & Audit Logs"], ["Maintenance & Updates", "Maintenance & Updates"],
+    ["System settings"], ["Security & Audit Logs", "Security & Audit Logs"], ["Maintenance & Updates", "Maintenance & Updates"],
   ]],
   ["Reports", "reports", [["Academic Oversight & Reports"]]],
 ];
@@ -52,7 +52,7 @@ function SuperadminOverview({open,sync}) {
   return <>
     <section className="superadmin-hero">
       <div className="superadmin-hero-inner">
-        <div className="superadmin-health-heading"><h2>Hub health</h2><span>Cloud connected</span></div>
+        <div className="superadmin-health-heading"><h2>Hub health</h2></div>
         <dl className="superadmin-health">
           {[["2 of 3","Hubs online"],["56","Connected users"],[sync.pending,"Pending records"],[sync.failed,"Failed sync"]].map(([value,label])=>
             <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
@@ -61,9 +61,11 @@ function SuperadminOverview({open,sync}) {
     </section>
     <div className="superadmin-columns superadmin-overview">
       <AdminCard className="superadmin-attention">
-        <h2>Needs attention</h2>
-        <button className="superadmin-row" type="button" onClick={()=>open("HUMSS-A Hub")}>HUMSS-A offline · Last seen 09:32　›</button>
-        {sync.failed>0 && <button className="superadmin-row" type="button" onClick={()=>open("Retry failed record")}>STEM-A · 1 failed sync needs review　›</button>}
+        <div className="superadmin-section-heading"><h2>Needs attention</h2><SuperadminActions label="Actions for hub alerts"
+          actions={sync.failed>0 ? ["View HUMSS-A hub","Review failed sync"] : ["View HUMSS-A hub"]}
+          onSelect={action=>open(action==="View HUMSS-A hub" ? "HUMSS-A Hub" : "Retry failed record")}/></div>
+        <div className="superadmin-row">HUMSS-A offline · Last seen 09:32</div>
+        {sync.failed>0 && <div className="superadmin-row">STEM-A · 1 failed sync needs review</div>}
       </AdminCard>
       <AdminCard className="superadmin-chart">
         <h2>Sync activity</h2>
@@ -78,10 +80,10 @@ function SuperadminOverview({open,sync}) {
         <div className="superadmin-chart-time" aria-hidden="true"><span>24h ago</span><span>12h ago</span><span>Now</span></div>
       </AdminCard>
       <AdminCard className="superadmin-storage">
-        <h2>Storage &amp; backup</h2>
+        <div className="superadmin-section-heading"><h2>Storage &amp; backup</h2><SuperadminActions label="Actions for storage and backup" actions={["View cloud backup"]} onSelect={()=>open("Cloud vault backup")}/></div>
         <label>Cloud database · 124 / 500 MB (25%)<progress max="500" value="124"/></label>
         <p>Local SSD · 84 GB free</p>
-        <button className="superadmin-row" type="button" onClick={()=>open("Cloud vault backup")}>Last verified backup · Today, 02:00　›</button>
+        <div className="superadmin-row">Last verified backup · Today, 02:00</div>
       </AdminCard>
     </div>
   </>;
@@ -106,10 +108,9 @@ function SuperadminNotifications({alerts,unread,filter,onFilter,onReadAll,onClea
             className={filter===label ? "screen-264-1612-all-filter-selected screen-264-1612-p-8" : "screen-264-1612-unread-filter screen-264-1612-p-9"}
             onClick={()=>onFilter(label)}>{label}{label==="Unread" && unreadCount>0 && <> {unreadCount}</>}</button>)}
         </div>
-        <div className="screen-264-1612-notification-text-actions">
-          <button type="button" disabled={!unreadCount} onClick={onReadAll}>Mark all as read</button>
-          <button type="button" disabled={!alerts.length} onClick={onClear}>Clear all</button>
-        </div>
+        <SuperadminActions label="Actions for notifications" actions={["Mark all as read","Clear all"]}
+          actionDisabled={action=>action==="Mark all as read" ? !unreadCount : !alerts.length}
+          onSelect={action=>action==="Mark all as read" ? onReadAll() : onClear()}/>
       </div>
       {visible.length ? <div className="screen-264-1612-notification-group">
         <div className="screen-264-1612-group-heading">
@@ -126,7 +127,7 @@ function SuperadminNotifications({alerts,unread,filter,onFilter,onReadAll,onClea
               </div>
               <p className="screen-264-1612-p-16">{alert.title}</p>
               <p className="screen-264-1612-p-17">{alert.detail}</p>
-              <button type="button" className="screen-264-1612-p-18" onClick={()=>onOpen(alert)}>{alert.label} ›</button>
+              <SuperadminActions label={"Actions for "+alert.title} actions={[alert.label]} onSelect={()=>onOpen(alert)}/>
             </div>
           </article>)}
         </div>
@@ -158,7 +159,7 @@ function SuperadminTabs({section,tabs,page,onNavigate}) {
   },[page]);
 
   return <nav ref={nav} className="superadmin-tabs" aria-label={`${section} pages`}>
-    {tabs.map(([destination,label])=><button key={destination} type="button"
+    {tabs.map(([destination,label=destination])=><button key={destination} type="button"
       aria-current={page===destination ? "page" : undefined} onClick={()=>onNavigate(destination)}>{label}</button>)}
     <span ref={indicator} className="superadmin-tab-indicator" aria-hidden="true"/>
   </nav>;
@@ -209,7 +210,7 @@ function SuperadminInvite({onCreate,onClose}) {
     event.preventDefault();
     const fields = new FormData(event.currentTarget);
     const email = fields.get("email").trim().toLowerCase();
-    if (!signInEmailPattern.test(email)) return setError("Enter a valid staff email address.");
+    if (!gmailPattern.test(email)) return setError("Enter an address ending in @gmail.com.");
     const inviteCode = onCreate(fields.get("role"),email);
     if (!inviteCode) return setError("An account already exists for that email.");
     setCode(inviteCode);
@@ -232,7 +233,58 @@ function SuperadminInvite({onCreate,onClose}) {
   </>;
 }
 
-function SuperadminPortal({sync,setSync,onSyncPending,onRequestLogout,onCreateInvite}) {
+function SuperadminActions({actions,onSelect,actionDisabled=()=>false,label="Actions"}) {
+  const trigger=React.useRef(null);
+  const popup=React.useRef(null);
+  const id=React.useId();
+  const [open,setOpen]=React.useState(false);
+  React.useEffect(()=>{
+    const menu=popup.current;
+    const update=()=>setOpen(menu.matches(":popover-open"));
+    const closeOnMove=event=>{
+      if(menu.matches(":popover-open") && (!(event.target instanceof Node) || !menu.contains(event.target)))menu.hidePopover();
+    };
+    menu.addEventListener("toggle",update);
+    window.addEventListener("scroll",closeOnMove,true);
+    window.addEventListener("resize",closeOnMove);
+    return ()=>{
+      menu.removeEventListener("toggle",update);
+      window.removeEventListener("scroll",closeOnMove,true);
+      window.removeEventListener("resize",closeOnMove);
+    };
+  },[]);
+  function position() {
+    const anchor=trigger.current.getBoundingClientRect();
+    const menu=popup.current;
+    const {innerWidth,innerHeight}=window;
+    menu.style.left=Math.max(8,Math.min(anchor.right-menu.offsetWidth,innerWidth-menu.offsetWidth-8))+"px";
+    menu.style.top=(anchor.bottom+menu.offsetHeight+6<=innerHeight-8 ? anchor.bottom+6 : Math.max(8,anchor.top-menu.offsetHeight-6))+"px";
+  }
+  function toggle() {
+    const menu=popup.current;
+    if(menu.matches(":popover-open"))menu.hidePopover();
+    else {
+      trigger.current.focus({preventScroll:true});
+      menu.showPopover({source:trigger.current});
+      position();
+      menu.querySelector("button:not(:disabled)")?.focus({preventScroll:true});
+    }
+  }
+  return <div className="superadmin-actions-menu">
+    <button type="button" className="superadmin-actions-trigger" ref={trigger} aria-expanded={open} aria-controls={id} aria-label={label} title={label} onClick={toggle}>
+      <SuperadminIcon name="more"/>
+    </button>
+    <div id={id} ref={popup} popover="auto" className="superadmin-actions-popup">
+      {actions.map(action=><button type="button" key={action} className="superadmin-row" disabled={actionDisabled(action)} onClick={()=>{
+        popup.current.hidePopover();
+        trigger.current.focus();
+        onSelect(action);
+      }}>{action}</button>)}
+    </div>
+  </div>;
+}
+
+function SuperadminPortal({sync,setSync,onSyncPending,onRequestLogout,onCreateInvite,governance}) {
   const [page,setPage] = React.useState(superadminHome);
   const [panel,setPanel] = React.useState(null);
   const [notice,setNotice] = React.useState(null);
@@ -326,12 +378,17 @@ function SuperadminPortal({sync,setSync,onSyncPending,onRequestLogout,onCreateIn
             aria-current={page===superadminNotifications ? "page" : undefined} onClick={()=>navigate(superadminNotifications)}>
             <SuperadminIcon name="bell"/>{unreadCount>0 && <span aria-hidden="true">{unreadCount}</span>}
           </button>
-          <span aria-label="Hub Connected"><SuperadminIcon name="status"/><span className="superadmin-hub-label">Hub Connected</span></span>
         </div>
       </header>
       {tabs.length > 1 && <SuperadminTabs key={section} section={section} tabs={tabs} page={page} onNavigate={navigate}/>}
       <div key={page} className="portal-page-content">
-      {page===superadminHome ? <SuperadminOverview open={setPanel} sync={sync}/> :
+      {page===superadminHome ? <><ActivityLog {...governance}/><SuperadminOverview open={setPanel} sync={sync}/></> :
+        page==="Activity logs" || page==="Security & Audit Logs" ? <ActivityLog {...governance}/> :
+        page==="Users & Academic Structure" ? <PeopleDirectory {...governance}/> :
+        page==="Class archives" || page==="Data Lifecycle" ? <ClassArchive {...governance}/> :
+        page==="Cloud & Storage" || page==="Hardware settings" ? <InfrastructureSettings kind={page} sync={sync}
+          backup={governance.backupSnapshots[page]} onBackup={()=>governance.previewBackup(page)}/> :
+        page==="System settings" ? <SupportDesk {...governance}/> :
         page===superadminProfile ? <SuperadminProfile sync={sync} onNavigate={navigate} onRequestLogout={onRequestLogout}
           onInvite={()=>setPanel("Invite staff")}/> :
         page===superadminNotifications ? <SuperadminNotifications alerts={alerts} unread={unread} filter={filter}
@@ -342,20 +399,18 @@ function SuperadminPortal({sync,setSync,onSyncPending,onRequestLogout,onCreateIn
             <p>{eyebrow}</p><h2>{page===superadminSync ? `${sync.pending} pending · ${sync.failed} failed · ${sync.assignment ? 0 : 1} conflicts` : headline}</h2><p>{description}</p>
           </div>
         </section>
-        <div className="superadmin-columns">
           <AdminCard>
-            <h2>{heading}</h2>
+            <div className="superadmin-section-heading">
+              <h2>{heading}</h2>
+              {actions.length>0 && <SuperadminActions actions={actions} actionDisabled={actionDisabled} onSelect={setPanel}/>}
+            </div>
             {syncRows.map(row=>Array.isArray(row)
-              ? <button className="superadmin-row" key={row[0]} type="button" onClick={()=>setPanel(row[2])}>
-                  <strong>{row[0]}</strong><small>{row[1]}</small>
-                </button>
+              ? <div className="superadmin-row superadmin-section-heading" key={row[0]}>
+                  <div><strong>{row[0]}</strong><small>{row[1]}</small></div>
+                  <SuperadminActions label={"Actions for "+row[0]} actions={["View details"]} onSelect={()=>setPanel(row[2])}/>
+                </div>
               : <div className="superadmin-row" key={row}>{row}</div>)}
           </AdminCard>
-          <AdminCard className="superadmin-actions">
-            <h2>Actions</h2>
-            {actions.map(action=><button type="button" key={action} className="superadmin-row" disabled={actionDisabled(action)} onClick={()=>setPanel(action)}>{action}</button>)}
-          </AdminCard>
-        </div>
       </>}
       </div>
     </main>

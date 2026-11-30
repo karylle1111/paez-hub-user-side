@@ -3,7 +3,6 @@ const imgGroup17 = "./assets/5587ca19-0545-49c7-bbd7-c367e4328bca.svg";
 const imgIcon = "./assets/3a5010af-1d03-4cae-9d5c-6a9838bad51a.svg";
 const imgIcon1 = "./assets/5b34b89e-1905-4186-8f16-f5a03c1f8d3e.svg";
 const imgIcon2 = "./assets/11103be9-72f5-4637-b82f-fd9c0a988551.svg";
-const signInUsernamePattern = /^[\p{L}\p{N}]+$/u;
 
 export default function LoginPagePolished() {
   const {role, openStaffAccess, signIn, openStaffInvite, openStaffWorkspace} = React.useContext(State);
@@ -18,12 +17,7 @@ export default function LoginPagePolished() {
     const username = form.elements.username.value.trim();
     const password = form.elements.password.value;
     const nextErrors = {};
-    if (!username) nextErrors.username = "Enter your username or email.";
-    else if (username.includes("@") && !signInEmailPattern.test(username)) {
-      nextErrors.username = "Enter a valid email address.";
-    } else if (!username.includes("@") && !signInUsernamePattern.test(username)) {
-      nextErrors.username = "Use only letters and numbers in your username.";
-    }
+    if (!gmailPattern.test(username)) nextErrors.username = "Enter an address ending in @gmail.com.";
     if (!password.trim()) nextErrors.password = "Enter your password.";
     setErrors(nextErrors);
     const firstInvalid = Object.keys(nextErrors)[0];
@@ -97,7 +91,7 @@ export default function LoginPagePolished() {
                 <div className="screen-264-16-label" data-node-id="264:52" data-name="Label">
                   <div className="screen-264-16-text" data-node-id="264:53" data-name="Text">
                     <label htmlFor="sign-in-username" className="screen-264-16-p-6" data-node-id="264:54">
-                      Username or E-mail
+                      Gmail address
                     </label>
                   </div>
                   <div className="screen-264-16-container-3" data-node-id="264:55" data-name="Container">
@@ -106,8 +100,8 @@ export default function LoginPagePolished() {
                       <img alt="" className="screen-264-16-img" src={imgIcon} />
                     </div>
                     <div className="screen-264-16-text-input field-frame" data-node-id="264:59">
-                      <input className="field-control" id="sign-in-username" name="username" autoComplete="username" autoCapitalize="none" spellCheck={false} required
-                        placeholder="Enter username or school e-mail" aria-invalid={Boolean(errors.username)}
+                      <input className="field-control" id="sign-in-username" name="username" autoComplete="username" inputMode="email" autoCapitalize="none" spellCheck={false} required
+                        placeholder="Enter your Gmail address" aria-invalid={Boolean(errors.username)}
                         aria-describedby={errors.username ? "sign-in-username-error" : undefined} onChange={clearError}/>
                     </div>
                     <div className="screen-264-16-div-8" />
@@ -174,8 +168,10 @@ export default function LoginPagePolished() {
               </div>
             </a>}
             {isStudent
-              ? <button type="button" className="screen-264-16-button screen-264-16-p-9 staff-signin-link"
-                  aria-haspopup="dialog" onClick={openStaffAccess}>Staff sign-in</button>
+              ? <div className="staff-signin-footer">
+                  <button type="button" className="access-role-switch" aria-haspopup="dialog" onClick={openStaffAccess}>Staff sign-in</button>
+                  <button type="button" className="access-role-switch" onClick={openStaffWorkspace}>Open student demo</button>
+                </div>
               : <div className="staff-signin-footer">
                   <button type="button" className="access-role-switch" disabled={busy} onClick={openStaffAccess}>Change portal</button>
                   <button type="button" className="access-role-switch" disabled={busy} onClick={openStaffInvite}>Accept staff invite</button>
