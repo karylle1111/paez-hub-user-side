@@ -203,6 +203,10 @@ function SuperadminProfile({sync,onNavigate,onRequestLogout,onInvite}) {
   </>;
 }
 
+function SuperadminModalClose({onClose,disabled}) {
+  return <button type="button" className="superadmin-modal-close" onClick={onClose} disabled={disabled}>Close <span aria-hidden="true">×</span></button>;
+}
+
 function SuperadminInvite({onCreate,onClose}) {
   const [code,setCode] = React.useState("");
   const [error,setError] = React.useState("");
@@ -218,18 +222,21 @@ function SuperadminInvite({onCreate,onClose}) {
   }
 
   return <>
-    <AdminLabel>Superadmin Portal</AdminLabel>
     <h2 id="superadmin-dialog-title">{code ? "Staff invite ready" : "Invite staff"}</h2>
     {code ? <>
       <p>Share this single-use code with the recipient. It works in this preview until you refresh.</p>
-      <label className="staff-invite-field">Invite code <input readOnly value={code} onFocus={event=>event.currentTarget.select()}/></label>
+      <div className="superadmin-modal-card">
+        <AdminField label="Invite code" readOnly value={code} onFocus={event=>event.currentTarget.select()}/>
+      </div>
       <div className="admin-buttons"><AdminButton tone="primary" onClick={onClose}>Done</AdminButton></div>
     </> : <form onSubmit={submit}>
-      <label className="staff-invite-field">Staff email <input type="email" name="email" required/></label>
-      <label className="staff-invite-field">Portal role <select name="role"><option>Admin</option><option>Superadmin</option></select></label>
-      {error && <p className="staff-invite-error" role="alert">{error}</p>}
-      <div className="admin-buttons"><AdminButton onClick={onClose}>Cancel</AdminButton>
-        <AdminButton type="submit" tone="primary">Create invite</AdminButton></div>
+      <div className="superadmin-modal-card">
+        <AdminField label="Staff email" type="email" name="email" required/>
+        <AdminField label="Portal role"><select name="role"><option>Admin</option><option>Superadmin</option></select></AdminField>
+        {error && <p className="staff-invite-error" role="alert">{error}</p>}
+      </div>
+      <div className="admin-buttons"><AdminButton type="submit" tone="primary">Create invite</AdminButton>
+        <AdminButton onClick={onClose}>Cancel</AdminButton></div>
     </form>}
   </>;
 }
@@ -415,34 +422,43 @@ function SuperadminPortal({sync,setSync,onSyncPending,onRequestLogout,onCreateIn
       </>}
       </div>
     </main>
-    <dialog ref={dialog} className={panel===superadminMorePanel ? "portal-dialog superadmin-more-sheet" :
-      panel==="Clear notifications" ? "portal-dialog" : "admin-dialog superadmin-workflow-dialog"}
-      aria-labelledby={panel==="Clear notifications" ? "clear-notifications-title" : "superadmin-dialog-title"}
+    <dialog ref={dialog} className="admin-dialog superadmin-modal"
+      aria-labelledby="superadmin-dialog-title"
       aria-describedby={workflow ? "superadmin-dialog-details" : undefined} onCancel={close}>
+      {panel && <SuperadminModalClose onClose={close}/>}
       {panel==="Invite staff" ? <SuperadminInvite onCreate={onCreateInvite} onClose={close}/> :
         panel===superadminMorePanel ? <>
         <h2 id="superadmin-dialog-title">More sections</h2>
-        <div className="superadmin-more-links">
+        <div className="superadmin-modal-card superadmin-more-links">
           {superadminMoreSections.map(([label,icon,[[destination]]])=><button key={label} type="button"
             aria-current={section===label ? "true" : undefined} onClick={()=>section===label ? close() : navigate(destination)}>
             <SuperadminIcon name={icon}/>{label}
           </button>)}
         </div>
-        <AdminButton tone="soft" onClick={close}>Close</AdminButton>
+        <div className="admin-buttons"><AdminButton tone="primary" onClick={close}>Close</AdminButton></div>
       </> : workflow ? <>
-        <AdminLabel>Superadmin Portal</AdminLabel>
         <h2 id="superadmin-dialog-title">{workflow.title}</h2>
-        <div className="superadmin-dialog-details" id="superadmin-dialog-details">
-          {workflow.details.map(line=><p key={line}>{line}</p>)}
+        <div className="superadmin-modal-card" id="superadmin-dialog-details">
+          <AdminLabel>Details</AdminLabel>
+          <ul className="superadmin-modal-values">
+            {workflow.details.map(line=><li key={line}>{line}</li>)}
+          </ul>
         </div>
         <div className="admin-buttons">
           {decisions.length ? <>
-            <AdminButton type="button" onClick={close}>Cancel</AdminButton>
-            {decisions.map(([label,outcome])=><AdminButton key={label} type="button" tone={decisions.length===1 ? "primary" : "outline"}
+            {decisions.map(([label,outcome])=><AdminButton key={label} type="button" tone={decisions.length===1 ? "primary" : "soft"}
               onClick={()=>completeWorkflow(label,outcome)}>{label}</AdminButton>)}
-          </> : <AdminButton type="button" tone="primary" onClick={close}>Close</AdminButton>}
+            <AdminButton onClick={close}>Cancel</AdminButton>
+          </> : <AdminButton tone="primary" onClick={close}>{workflow.controls[0]?.[0] || "Close"}</AdminButton>}
         </div>
-      </> : panel==="Clear notifications" && <ClearNotifications onCancel={close} onConfirm={()=>{setCleared(true);setUnread([]);close();}}/>}
+      </> : panel==="Clear notifications" && <>
+        <h2 id="superadmin-dialog-title">Clear all notifications?</h2>
+        <div className="superadmin-modal-card">This clears the notification list in this preview.</div>
+        <div className="admin-buttons">
+          <AdminButton tone="primary" onClick={()=>{setCleared(true);setUnread([]);close();}}>Clear all</AdminButton>
+          <AdminButton onClick={close}>Cancel</AdminButton>
+        </div>
+      </>}
     </dialog>
     <div className="superadmin-status" role="status">{notice && <div className="portal-status">{notice.message}</div>}</div>
   </div>;

@@ -7877,8 +7877,8 @@ html:has(.portal-screen :is([data-name="Navigation"], [data-name="Bottom navigat
 .staff-setup h1 { margin: 4px 0 6px; font: 700 clamp(21px, 5vw, 26px)/1.2 Manrope, sans-serif; }
 .staff-setup-label { color: #155644; font-size: 11px; font-weight: 700; letter-spacing: .08em; }
 .staff-setup form { display: grid; gap: 12px; margin-top: 16px; }
-.staff-setup label, .staff-invite-field { display: grid; gap: 5px; font-weight: 700; }
-.staff-setup input:not([type="checkbox"]), .staff-invite-field :is(input, select) {
+.staff-setup label { display: grid; gap: 5px; font-weight: 700; }
+.staff-setup input:not([type="checkbox"]) {
   width: 100%;
   min-width: 0;
   min-height: 44px;
@@ -8252,7 +8252,6 @@ html:has(.portal-screen :is([data-name="Navigation"], [data-name="Bottom navigat
 .spec-table { min-width: 560px; table-layout: auto; }
 .spec-table details summary { min-height: 44px; cursor: pointer; }
 .spec-table details .admin-button { display: block; margin: 4px 0; }
-.admin-dialog.spec-drawer { inset: 0 0 0 auto; margin: 0; height: 100%; max-height: 100dvh; width: min(460px,100%); border-radius: 20px 0 0 20px; }
 @media (max-width: 480px) {
   .assessment-question-fields { grid-template-columns: minmax(0,1fr); }
 }
@@ -8583,11 +8582,55 @@ button.superadmin-row:hover:not(:disabled), .superadmin-row[aria-current] { back
 .superadmin-storage progress::-webkit-progress-value { background: #10725c; border-radius: 10px; }
 .superadmin-storage progress::-moz-progress-bar { background: #10725c; }
 .superadmin-status { position: fixed; }
-.portal-dialog.superadmin-more-sheet {
-  padding: 18px;
-  color: #123e36;
+.admin-dialog.superadmin-modal {
+  --admin-green: #145545;
+  --admin-soft: #eaf3f1;
+  width: min(528px, calc(100% - 24px));
+  padding: clamp(16px, 4vw, 24px);
+  border: 0;
+  border-radius: 20px;
+  background: #f1f1f1;
+  box-shadow: none;
+  font: 400 14px/1.5 "DM Sans", sans-serif;
+  overflow-wrap: anywhere;
 }
-.superadmin-more-links { display: grid; gap: 6px; margin: 14px 0; }
+.superadmin-modal::backdrop { background: #000b; }
+.superadmin-modal .superadmin-modal-close {
+  display: block;
+  min-height: 40px;
+  margin: 0 auto 12px;
+  padding: 0 14px;
+  color: var(--admin-green);
+  font-weight: 700;
+  cursor: pointer;
+}
+.superadmin-modal .superadmin-modal-close:hover { text-decoration: underline; }
+.admin-dialog.superadmin-modal h2 { font: 750 clamp(20px, 4vw, 24px)/1.25 Manrope, sans-serif; }
+.superadmin-modal h2 + p { color: #625a5d; }
+.superadmin-modal-card {
+  display: grid;
+  gap: 10px;
+  padding: clamp(12px, 3vw, 16px);
+  border-radius: 16px;
+  background: #fff;
+}
+.admin-shell .superadmin-modal-card p { margin: 0; }
+.superadmin-modal-card .admin-label { font-size: 10px; }
+.superadmin-modal-values { display: grid; gap: 8px; }
+.superadmin-modal-values li {
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: #f6f5f4;
+}
+.superadmin-modal .admin-buttons { display: grid; gap: 10px; }
+.superadmin-modal .admin-buttons .admin-button {
+  width: 100%;
+  min-height: 44px;
+  border-radius: 12px;
+  cursor: pointer;
+}
+.superadmin-modal .admin-buttons .admin-button:not(.primary, .filled) { background: var(--admin-soft); }
+.superadmin-more-links { gap: 6px; }
 .superadmin-more-links button {
   display: flex;
   align-items: center;
@@ -8600,25 +8643,6 @@ button.superadmin-row:hover:not(:disabled), .superadmin-row[aria-current] { back
   font-weight: 700;
 }
 .superadmin-more-links button[aria-current] { background: #d7ece0; box-shadow: inset 0 0 0 1px #125444; }
-.superadmin-more-sheet > .admin-button { width: 100%; min-height: 44px; }
-.admin-dialog.superadmin-workflow-dialog {
-  background: white;
-}
-.superadmin-workflow-dialog .superadmin-dialog-details {
-  display: grid;
-  gap: 8px;
-  padding: 12px;
-  border-radius: 16px;
-  background: #edf5f1;
-  color: #123e36;
-}
-.superadmin-shell .superadmin-dialog-details p {
-  margin: 0;
-  padding: 9px 12px;
-  border-radius: 10px;
-  background: #f8fbf9;
-}
-.superadmin-workflow-dialog .admin-button:not(.primary) { background: #edf5f1; }
 
 @media (prefers-reduced-motion: no-preference) {
   :is(.portal-dialog, .admin-dialog)[open] { animation: popup-enter 170ms ease-out; }
@@ -8713,9 +8737,6 @@ button.superadmin-row:hover:not(:disabled), .superadmin-row[aria-current] { back
   .superadmin-notifications .screen-264-1612-notification-group { padding: 12px; }
   .superadmin-notifications .screen-264-1612-notification-text-actions button { min-height: 44px; }
   .superadmin-notifications .screen-264-1612-p-18 { min-height: 44px; }
-  .superadmin-shell .superadmin-workflow-dialog { padding: 18px; }
-  .superadmin-workflow-dialog .admin-buttons { gap: 8px; }
-  .superadmin-workflow-dialog .admin-button { min-height: 44px; border-radius: 12px; }
   .superadmin-status .portal-status { bottom: calc(66px + var(--superadmin-nav-bottom)); }
   .superadmin-nav {
     display: grid;
@@ -8732,12 +8753,4 @@ button.superadmin-row:hover:not(:disabled), .superadmin-row[aria-current] { back
   .superadmin-nav button { width: 100%; min-width: 0; min-height: 52px; font-size: 11px; }
   .superadmin-nav button span { width: 30px; height: 28px; }
   .superadmin-nav button[aria-current] b { font-weight: 700; }
-  .portal-dialog.superadmin-more-sheet {
-    position: fixed;
-    inset: auto 0 0;
-    width: min(480px, 100%);
-    margin: 0 auto;
-    padding-bottom: calc(16px + env(safe-area-inset-bottom));
-    border-radius: 22px 22px 0 0;
-  }
 }

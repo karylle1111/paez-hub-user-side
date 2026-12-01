@@ -394,7 +394,7 @@ function SpecTable({headers,rows,empty}) {
 function SpecTabs({tabs,active,onChange}) {
   return <div className="admin-tabs">{tabs.map(tab=><AdminButton key={tab} tone={active===tab ? "primary" : "soft"} aria-pressed={active===tab} onClick={()=>onChange(tab)}>{tab}</AdminButton>)}</div>;
 }
-function SpecDialog({open,onClose,title,drawer=false,children}) {
+function SpecDialog({open,onClose,title,busy=false,children}) {
   const ref=React.useRef(null);
   const titleId=React.useId();
   React.useEffect(()=>{
@@ -402,8 +402,8 @@ function SpecDialog({open,onClose,title,drawer=false,children}) {
     if(open && !dialog.open)dialog.showModal();
     if(!open && dialog.open)dialog.close();
   },[open]);
-  return <dialog className={"admin-dialog"+(drawer ? " spec-drawer" : "")} ref={ref} aria-labelledby={titleId} onCancel={event=>{event.preventDefault();onClose();}}>
-    {open && <><h2 id={titleId}>{title}</h2>{children}</>}
+  return <dialog className="admin-dialog superadmin-modal" ref={ref} aria-labelledby={titleId} onCancel={event=>{event.preventDefault();onClose();}}>
+    {open && <><SuperadminModalClose onClose={onClose} disabled={busy}/><h2 id={titleId}>{title}</h2>{children}</>}
   </dialog>;
 }
 
@@ -484,13 +484,13 @@ function PeopleDirectory({accounts,setAccounts,actor,verifyActor,log,clock,catal
         {(hasClassFilters || studentSearch) && <AdminButton tone="soft" onClick={()=>{setClassFilters({});setStudentSearch("");}}>Clear filters</AdminButton>}
       </div>
     </div>}
-    <SpecDialog open={Boolean(pending)} onClose={()=>!busy && setPending(null)} title={pending?.action}>
-      {pending && <form className="spec-form" onSubmit={apply}><p>{accounts[pending.email]?.name}</p>
+    <SpecDialog open={Boolean(pending)} onClose={()=>!busy && setPending(null)} title={pending?.action} busy={busy}>
+      {pending && <form onSubmit={apply}><div className="superadmin-modal-card"><p>{accounts[pending.email]?.name}</p>
       {pending.action==="Demote access" && <AdminField label="Re-enter your password" name="password" type="password" required/>}
       {pending.action==="Delete account" && <p>The account can be restored for 30 days.</p>}
       {pending.action==="Purge immediately" && <p>This permanently removes the account from the preview.</p>}
-      {error && <p className="assessment-error" role="alert">{error}</p>}
-      <div className="admin-buttons"><AdminButton disabled={busy} onClick={()=>setPending(null)}>Cancel</AdminButton><AdminButton disabled={busy} type="submit" tone="danger">Confirm</AdminButton></div>
+      {error && <p className="assessment-error" role="alert">{error}</p>}</div>
+      <div className="admin-buttons"><AdminButton disabled={busy} type="submit" tone="primary">Confirm</AdminButton><AdminButton disabled={busy} onClick={()=>setPending(null)}>Cancel</AdminButton></div>
       </form>}
     </SpecDialog>
     <SpecTable headers={["Full name","ID / LRN","Email","Role","Status","Actions"]} rows={visible.map(([email,item])=>{
@@ -533,8 +533,8 @@ function ClassArchive({catalog,setCatalog,clock,log,results={},assessments=[],ac
     <p>Classes auto-archive after 180 days. Deleted classes can be restored within 30 days.</p>
     <SpecTabs tabs={["Active","Archived","Deleted"]} active={view} onChange={value=>{setView(value);setPending(null);}}/>
     <SpecDialog open={Boolean(pending)} onClose={()=>setPending(null)} title={pending?.action}>
-      <p>{classTitle(pending?.entry)}</p><div className="admin-buttons">
-      <AdminButton onClick={()=>setPending(null)}>Cancel</AdminButton><AdminButton tone="danger" onClick={apply}>Confirm</AdminButton></div>
+      <div className="superadmin-modal-card"><p>{classTitle(pending?.entry)}</p></div><div className="admin-buttons">
+      <AdminButton tone="primary" onClick={apply}>Confirm</AdminButton><AdminButton onClick={()=>setPending(null)}>Cancel</AdminButton></div>
     </SpecDialog>
     <SpecTable headers={["Class and section","Grade and strand","Faculty","Status","Archive timing","Actions"]} empty="No classes in this view." rows={visible.map(entry=>{
       const details=entry[5];
@@ -579,12 +579,18 @@ function SupportDesk({reports,setReports,log}) {
   return <AdminCard><h2>Support and feedback</h2>
     <SpecTabs tabs={tabs} active={tab} onChange={value=>{setTab(value);setSelected(null);}}/>
     {tab===tabs[0] && <AdminField label="Status filter"><select value={status} onChange={event=>setStatus(event.target.value)}><option value="">All statuses</option>{["Open","In Progress","Resolved"].map(value=><option key={value}>{value}</option>)}</select></AdminField>}
-    <SpecDialog open={Boolean(ticket)} onClose={()=>setSelected(null)} title={ticket?.summary} drawer>
-      {ticket && <><p>{ticket.description}</p><p>{ticket.device}</p>
-      {tab===tabs[0] && <form className="spec-form" onSubmit={event=>{
+    <SpecDialog open={Boolean(ticket)} onClose={()=>setSelected(null)} title={ticket?.summary}>
+      {ticket && <form onSubmit={event=>{
         event.preventDefault();update(ticket.id,{notes:new FormData(event.currentTarget).get("notes")});log("Updated issue notes",ticket.summary);
-      }} key={ticket.id}><AdminField label="Resolution notes"><textarea name="notes" maxLength={500} defaultValue={ticket.notes}/></AdminField><AdminButton type="submit">Save notes</AdminButton></form>}
-      <AdminButton onClick={()=>setSelected(null)}>Close details</AdminButton></>}
+      }} key={ticket.id}>
+        <div className="superadmin-modal-card"><p>{ticket.description}</p><p>{ticket.device}</p>
+          {tab===tabs[0] && <AdminField label="Resolution notes"><textarea name="notes" maxLength={500} defaultValue={ticket.notes}/></AdminField>}
+        </div>
+        <div className="admin-buttons">
+          {tab===tabs[0] && <AdminButton type="submit" tone="primary">Save notes</AdminButton>}
+          <AdminButton onClick={()=>setSelected(null)}>Close details</AdminButton>
+        </div>
+      </form>}
     </SpecDialog>
     <SpecTable headers={tab===tabs[0] ? ["Ticket","Reporter","Environment","Summary","Submitted","Status","Actions"] : ["Feedback","Role","Section","Rating","Comment","Submitted","Actions"]}
       rows={visible.map(item=>tab===tabs[0] ?

@@ -245,21 +245,25 @@ function ClearNotifications({onCancel,onConfirm}) {
   </div>;
 }
 
-function SignOutDialog({open,onCancel,onConfirm}) {
+function SignOutDialog({open,onCancel,onConfirm,superadmin=false}) {
   const dialog = React.useRef(null);
   React.useEffect(()=>{
     if (open && !dialog.current.open) dialog.current.showModal();
     if (!open && dialog.current.open) dialog.current.close();
   },[open]);
 
-  return <dialog className="portal-dialog sign-out-dialog" ref={dialog} onCancel={onCancel}
+  return <dialog className={superadmin ? "admin-dialog superadmin-modal" : "portal-dialog sign-out-dialog"} ref={dialog} onCancel={onCancel}
     aria-labelledby="sign-out-title" aria-describedby="sign-out-description">
+    {superadmin && <SuperadminModalClose onClose={onCancel}/>}
     <h2 id="sign-out-title">Sign out?</h2>
-    <p id="sign-out-description">You’ll return to the sign-in screen.</p>
-    <div className="sign-out-actions">
+    <p id="sign-out-description" className={superadmin ? "superadmin-modal-card" : undefined}>You’ll return to the sign-in screen.</p>
+    {superadmin ? <div className="admin-buttons">
+      <AdminButton tone="primary" onClick={onConfirm}>Sign out</AdminButton>
+      <AdminButton onClick={onCancel}>Cancel</AdminButton>
+    </div> : <div className="sign-out-actions">
       <button type="button" onClick={onCancel}>Cancel</button>
       <button type="button" onClick={onConfirm}>Sign out</button>
-    </div>
+    </div>}
   </dialog>;
 }
 
@@ -667,7 +671,7 @@ function Shell() {
       {utility==="assessment" && attempt && <AssessmentAttempt key={attempt.id} assessment={attempt} onComplete={finishAssessment}/>}
     </dialog>
     {notice&&<div className="portal-status" role="status">{notice}</div>}
-    <SignOutDialog open={confirmSignOut} onCancel={()=>setConfirmSignOut(false)} onConfirm={signOut}/>
+    <SignOutDialog open={confirmSignOut} onCancel={()=>setConfirmSignOut(false)} onConfirm={signOut} superadmin={staffSession==="Superadmin"}/>
   </>;
 }
 
