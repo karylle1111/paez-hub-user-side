@@ -118,50 +118,9 @@ function SuperadminOverview({sync,syncHistory,governance,onNavigate}) {
 }
 
 function SuperadminNotifications({alerts,unread,filter,onFilter,onReadAll,onClear,onOpen}) {
-  const unreadCount = alerts.filter(alert=>unread.includes(alert.id)).length;
-  const visible = filter==="Unread" ? alerts.filter(alert=>unread.includes(alert.id)) : alerts;
-  return <div className="superadmin-notifications">
-    <section className="screen-264-1612-notification-overview">
-      <div className="screen-264-1612-overview-panel">
-        <div aria-hidden="true" className="screen-264-1612-div-10"/>
-        <p className="screen-264-1612-p-5">YOUR UPDATES</p>
-        <h2 className="screen-264-1612-p-6">Stay in the loop.</h2>
-        <p className="screen-264-1612-p-7">You have {unreadCount} unread {unreadCount===1 ? "system alert" : "system alerts"}.</p>
-      </div>
-    </section>
-    <section className="screen-264-1612-notification-feed" aria-label="System alerts">
-      <div className="screen-264-1612-feed-controls">
-        <div className="screen-264-1612-read-filters" role="group" aria-label="Filter alerts">
-          {["All","Unread"].map(label=><button type="button" key={label} aria-pressed={filter===label}
-            className={filter===label ? "screen-264-1612-all-filter-selected screen-264-1612-p-8" : "screen-264-1612-unread-filter screen-264-1612-p-9"}
-            onClick={()=>onFilter(label)}>{label}{label==="Unread" && unreadCount>0 && <> {unreadCount}</>}</button>)}
-        </div>
-        <SuperadminActions label="Actions for notifications" actions={["Mark all as read","Clear all"]}
-          actionDisabled={action=>action==="Mark all as read" ? !unreadCount : !alerts.length}
-          onSelect={action=>action==="Mark all as read" ? onReadAll() : onClear()}/>
-      </div>
-      {visible.length ? <div className="screen-264-1612-notification-group">
-        <div className="screen-264-1612-group-heading">
-          <p className="screen-264-1612-p-12">Today</p>
-          <p className="screen-264-1612-p-13">{unreadCount} unread</p>
-        </div>
-        <div className="screen-264-1612-notification-list">
-          {visible.map(alert=><article key={alert.id} className="screen-264-1612-notification">
-            <div className="screen-264-1612-category-symbol"><SuperadminIcon name={alert.icon}/></div>
-            <div className="screen-264-1612-notification-details">
-              <div className="screen-264-1612-notification-metadata">
-                <p className="screen-264-1612-p-14">{alert.category}</p>
-                <p className="screen-264-1612-p-15">{unread.includes(alert.id) && "● "}{alert.time}</p>
-              </div>
-              <p className="screen-264-1612-p-16">{alert.title}</p>
-              <p className="screen-264-1612-p-17">{alert.detail}</p>
-              <SuperadminActions label={"Actions for "+alert.title} actions={[alert.label]} onSelect={()=>onOpen(alert)}/>
-            </div>
-          </article>)}
-        </div>
-      </div> : <p className="notification-empty">{filter==="Unread" ? "No unread notifications." : "No notifications."}</p>}
-    </section>
-  </div>;
+  return <NotificationFeed items={alerts.map(alert=>({...alert,group:"Today",unread:unread.includes(alert.id)}))}
+    topic="about your hub" filter={filter} onFilter={onFilter} onReadAll={onReadAll} onClear={onClear} onOpen={onOpen}/>;
+
 }
 
 function SuperadminTabs({section,tabs,page,onNavigate}) {
@@ -379,11 +338,7 @@ function SuperadminPortal({sync,syncHistory,onSyncPending,onRequestLogout,onCrea
       <header className="admin-header">
         <span className="admin-mobile-mark"><img src="/assets/paez-mobile-mark.svg" alt=""/></span>
         <div><p>Superadmin Portal</p><h1>{page}</h1></div>
-        <div className="admin-hub">
-          <button type="button" aria-label={unreadCount ? `Notifications, ${unreadCount} unread` : "Notifications"}
-            aria-current={page===superadminNotifications ? "page" : undefined} onClick={()=>navigate(superadminNotifications)}>
-            <SuperadminIcon name="bell"/>{unreadCount>0 && <span aria-hidden="true">{unreadCount}</span>}
-          </button>
+        <div className="admin-header-actions"><NotificationBell unread={unreadCount} current={page===superadminNotifications} onOpen={()=>navigate(superadminNotifications)}/>
         </div>
       </header>
       {tabs.length > 1 && <SuperadminTabs key={section} section={section} tabs={tabs} page={page} onNavigate={navigate}/>}

@@ -1,4 +1,11 @@
 const State = React.createContext(null);
+const studentUpdates=[
+  ["Class announcement","A message from Prof. Santos","Use the class inbox for questions about tasks, modules, and assessments.","Open class inbox","264:1667","10 min ago"],
+  ["Tasks","Your class worksheets are due today","Network Topology Worksheet and OSI Model Worksheet · IT Core – Networking","View class tasks","264:1682","1 hr ago"],
+  ["Study modules","Network Fundamentals is available","Review your class reading in IT Core – Networking. PDF · 12 pages","Open module","264:1697","2 hr ago"],
+  ["Results","Midterm Examination result","You scored 100% · Passed · IT Core – Networking","View result","264:1715","1 day ago"],
+  ["Study modules","OSI Model Quick Guide is available","A quick reference for IT Core – Networking. PDF · 8 pages","Open module","264:1729","1 day ago"]
+];
 const START = "264:16";
 const SIGNUP = "264:90";
 const HOME = "264:257";
@@ -71,6 +78,11 @@ function DesignNode({ tag, props, slots }) {
   const { page, action, seconds, answer, flag, confirmed, examResult, cleared, unread, filter } = state;
   const id=props["data-node-id"];
   const name=props["data-name"];
+  if(name==="Notification Button" || name==="Notifications button")return <div className="admin-header-actions student-notification-trigger"><NotificationBell unread={unread} current={page==="264:1612"} onOpen={state.openNotifications}/></div>;
+  if(id==="264:1633")return <NotificationFeed items={cleared ? [] : studentUpdates.map(([category,title,detail,label,id,time],index)=>({
+    id,category,title,detail,label,time,group:index<3 ? "Today" : "Yesterday",unread:index<3 && unread>0
+  }))} topic="from your class" filter={filter==="all" ? "All" : "Unread"} onFilter={value=>action(value==="All" ? "264:1642" : "264:1644")}
+    onReadAll={()=>action("264:1648")} onClear={()=>action("264:1649")} onOpen={item=>action(item.id)}/>;
   if(id==="264:440") {
     return React.createElement(tag,props,
       ...(!state.studentAccount ? React.Children.toArray(slots) : []),
@@ -123,20 +135,6 @@ function DesignNode({ tag, props, slots }) {
   }
   if(id==="264:1005") slots="Demo examination code: MIDTERM-DIT34";
   const remaining = Math.floor(seconds/60)+":"+String(seconds%60).padStart(2,"0")+" remaining";
-  if(page==="264:1612"){
-    if(id==="264:1617") props={...props,"aria-label":unread+" unread notifications"};
-    if(id==="264:1619") {
-      if(!unread)return null;
-      slots=String(unread);
-    }
-    if(id==="264:1650"&&(cleared||(filter==="unread"&&!unread))) return <div className="notification-empty">No {filter==="unread"?"unread ":""}notifications</div>;
-    if(id==="264:1700"&&(cleared||filter==="unread")) return null;
-    if(id==="264:1646"||id==="264:1653") slots=id==="264:1646"?String(unread):unread+" unread";
-    if(id==="264:1638"&&!unread) slots=cleared?"New updates from your class will appear here.":"You have no unread notifications.";
-    if(name==="Unread indicator"&&!unread) return null;
-    if(id==="264:1648"||id==="264:1649") props={...props,disabled:cleared};
-    if((id==="264:1642"&&filter==="all")||(id==="264:1644"&&filter==="unread")) props={...props,className:props.className+" notification-filter-active","aria-pressed":true};
-  }
   if(page===EXAM){
     if(id==="264:1186") slots=remaining;
     if(id==="264:1188") props={...props,style:{width:answer ? "100%" : "0%"}};
@@ -504,6 +502,7 @@ function Shell() {
   function action(id){
     if(id==="264:872"){requestSignOut();return;}
     if(id==="264:78"){setModal("account-recovery");return;}
+    if(id==="264:1667"){setNotice("The class inbox is unavailable in this preview.");return;}
     if(modules.has(id)){setNotice("This study module file has yet to be added.");return;}
     if(id==="264:432"||id==="264:1982"){
       const code=document.querySelector('[aria-label="Class code"]')?.value.trim();
@@ -597,7 +596,7 @@ function Shell() {
       }
     }}/> : null;
   const enrolledCount=studentClasses.filter(index=>["Active","Archived"].includes(classLifecycle(catalog[index],clock))).length;
-  const context={page,action,role,signIn,signupDetails,completeSignup,studentAccount,schoolwork,enrolledCount,openReport:()=>setUtility("issue"),verifyStudentEmail:()=>setUtility("verify-email"),
+  const context={page,action,openNotifications:()=>navigate("264:1612"),role,signIn,signupDetails,completeSignup,studentAccount,schoolwork,enrolledCount,openReport:()=>setUtility("issue"),verifyStudentEmail:()=>setUtility("verify-email"),
     openStaffWorkspace:()=>{setActor("");if(role==="Student")navigate(HOME);else openStaffWorkspace();},
     openStaffInvite:()=>navigate(STAFF_SETUP),openStaffAccess:()=>setModal("staff"),goHome:()=>navigate(HOME),seconds,answer,flag,confirmed,examResult,cleared,unread,filter,worksheets,setWorksheets};
   function requestSignOut() {

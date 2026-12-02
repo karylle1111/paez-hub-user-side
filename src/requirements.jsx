@@ -59,7 +59,7 @@ function ScheduleFields({start,end,onStart,onEnd}) {
     <AdminField label="End date and time (PHT)" name="end" type="datetime-local" min={manilaDateTime()} required value={end} onChange={onEnd}/></>;
 }
 function PasswordEye({visible}) {
-  return <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true"><path d="M2 12s4-6 10-6 10 6 10 6-4 6-10 6-10-6-10-6Z"/><circle cx="12" cy="12" r="2.5"/>{visible && <path d="m4 3 16 18"/>}</svg>;
+  return <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true"><path d="M2 12s4-6 10-6 10 6 10 6-4 6-10 6-10-6-10-6Z"/><circle cx="12" cy="12" r="2.5"/>{!visible && <path d="m4 3 16 18"/>}</svg>;
 }
 function PasswordField({label,...props}) {
   const [visible,setVisible]=React.useState(false);
@@ -129,22 +129,26 @@ function SignupForm({className,onBack,onCreate,invite}) {
   const [touched,setTouched]=React.useState({});
   const [submitTried,setSubmitTried]=React.useState(false);
   const [reviewed,setReviewed]=React.useState(false);
-  const [readEnd,setReadEnd]=React.useState(false);
   const [accepted,setAccepted]=React.useState(false);
   const [error,setError]=React.useState("");
   const [busy,setBusy]=React.useState(false);
   const terms=React.useRef(null);
-  const termsCopy=React.useRef(null);
   const errors={
     first:personNamePattern.test(fields.first.trim()) ? "" : "Enter 1–99 letters. Spaces and hyphens are allowed.",
     middle:!fields.middle || /^[A-Za-zÑñ]{1,2}$/.test(fields.middle) ? "" : "Enter one or two letters.",
     last:personNamePattern.test(fields.last.trim()) ? "" : "Enter 1–99 letters. Spaces and hyphens are allowed.",
-    sex:fields.sex ? "" : "Choose your sex.",
+    sex:fields.sex ? "" : "Choose your gender.",
     birthdate:fields.birthdate && fields.birthdate<=todayInManila() ? "" : "Enter a birthdate through today.",
     confirm:fields.confirm && fields.confirm===fields.password ? "" : "The passwords must match.",
     email:gmailPattern.test(fields.email.trim()) ? "" : "Enter an address ending in @gmail.com.",
     password:passwordRules.every(([,pass])=>pass(fields.password)) ? "" : "Meet all password requirements."
   };
+  const ready=reviewed && !Object.values(errors).some(Boolean) && recovery.every(item=>item.question && recoveryPattern.test(item.answer.trim()));
+  React.useEffect(()=>{if(!ready)setAccepted(false);},[ready]);
+  function openNotice() {
+    terms.current.showModal();
+    setReviewed(true);
+  }
   function field(key,label,props={}) {
     const warning=(submitTried || touched[key]) && errors[key];
     const Input=props.type==="password" ? PasswordField : AdminField;
@@ -161,7 +165,7 @@ function SignupForm({className,onBack,onCreate,invite}) {
     if(busy)return;
     setSubmitTried(true);
     setError("");
-    if(Object.values(errors).some(Boolean) || !accepted || recovery.some(item=>!item.question || !recoveryPattern.test(item.answer.trim()))) return;
+    if(!ready || !accepted)return;
     setBusy(true);
     try { setError(await onCreate(fields,recovery) || ""); }
     catch { setError("Account setup is unavailable. Try again."); }
@@ -173,10 +177,10 @@ function SignupForm({className,onBack,onCreate,invite}) {
     <form className="spec-form" onSubmit={submit} noValidate>
       <fieldset className="spec-form"><legend>{invite ? "Staff identity" : "Student identity"}</legend>
         {field("first","First name",{maxLength:99,autoComplete:"given-name",placeholder:"e.g. Maria"})}
-        {field("middle","Middle initial (optional)",{maxLength:2})}
+        {field("middle","Middle initial (optional)",{maxLength:2,placeholder:"e.g. A"})}
         {field("last","Last name",{maxLength:99,autoComplete:"family-name",placeholder:"e.g. Reyes"})}
         {field("suffix","Suffix (optional)",{maxLength:12,placeholder:"e.g. Jr."})}
-        <AdminField label="Sex"><select value={fields.sex} onChange={event=>setFields(previous=>({...previous,sex:event.target.value}))}><option value="">Select sex</option><option>Male</option><option>Female</option></select></AdminField>
+        <AdminField label="Gender"><select value={fields.sex} onChange={event=>setFields(previous=>({...previous,sex:event.target.value}))}><option value="">Select gender</option><option>Male</option><option>Female</option></select></AdminField>
         {submitTried && errors.sex && <small className="assessment-error">{errors.sex}</small>}
         {field("birthdate","Date of birth",{type:"date",max:todayInManila(),autoComplete:"bday"})}
         {field("email","Gmail address",{type:"email",autoComplete:"email",placeholder:"name@gmail.com",readOnly:Boolean(invite)})}
@@ -195,15 +199,11 @@ function SignupForm({className,onBack,onCreate,invite}) {
         </div>)}
       </fieldset>
       <div className="signup-consent">
-        <AdminButton tone="soft" aria-haspopup="dialog" onClick={()=>{
-          terms.current.showModal();
-          const copy=termsCopy.current;
-          if(copy.scrollHeight<=copy.clientHeight+2)setReadEnd(true);
-        }}>Read Terms and Privacy Notice</AdminButton>
-        <label className="spec-choice"><input type="checkbox" checked={accepted} disabled={!reviewed} aria-describedby={reviewed ? undefined : "signup-consent-help"} onChange={event=>setAccepted(event.target.checked)}/>
-          <span>I agree to the Terms and Privacy Notice</span>
-        </label>
-        {!reviewed && <small id="signup-consent-help">Read the notice to enable this checkbox.</small>}
+        <div className="spec-choice">
+          <input id="signup-agreement" type="checkbox" aria-label="I agree to the Terms and Privacy Notice" disabled={!ready} checked={ready && accepted} aria-describedby={!ready ? "signup-consent-help" : undefined} onChange={event=>setAccepted(event.target.checked)}/>
+          <span>{reviewed ? <label htmlFor="signup-agreement">I agree to the </label> : <button type="button" aria-haspopup="dialog" onClick={openNotice}>I agree to the </button>}{" "}<button className="signup-notice-link" type="button" aria-haspopup="dialog" onClick={openNotice}>Terms and Privacy Notice</button></span>
+        </div>
+        {!ready && <small id="signup-consent-help" role="status">{!reviewed ? "Open the Terms and Privacy Notice to review it." : Object.values(errors).find(Boolean) || "Choose three security questions and enter a valid answer for each."}</small>}
         {submitTried && !accepted && <small className="assessment-error" role="alert">Accept the notice to continue.</small>}
       </div>
       {error && <p className="assessment-error" role="alert">{error}</p>}
@@ -211,13 +211,10 @@ function SignupForm({className,onBack,onCreate,invite}) {
     </form>
     <dialog className="admin-dialog spec-terms" ref={terms} aria-labelledby="signup-notice-title">
       <h2 id="signup-notice-title">PAEZ Hub Terms and Conditions &amp; Data Privacy Notice</h2>
-      <div ref={termsCopy} tabIndex={0} className="spec-terms-copy" onScroll={event=>{
-        const {scrollTop,clientHeight,scrollHeight}=event.currentTarget;
-        if(scrollTop+clientHeight>=scrollHeight-2)setReadEnd(true);
-      }}>
+      <div tabIndex={0} className="spec-terms-copy">
         {signupNotice.map(([heading,line],index)=>heading ? <h3 key={index}>{line}</h3> : <p key={index}>{line}</p>)}
       </div>
-      <div className="admin-buttons"><AdminButton onClick={()=>terms.current.close()}>Close</AdminButton><AdminButton tone="primary" disabled={!readEnd} onClick={()=>{setReviewed(true);terms.current.close();}}>I’ve read the notice</AdminButton></div>
+      <div className="admin-buttons"><AdminButton tone="primary" onClick={()=>terms.current.close()}>Done</AdminButton></div>
     </dialog>
   </div>;
 }
@@ -298,9 +295,9 @@ function AdminAccountSettings({kind,account,email,verify,onSave,onClose}) {
   }}>
     {edit ? <>
       <AdminField label="First name" name="first" defaultValue={profile?.first} placeholder="e.g. Maria" maxLength={99} required/>
-      <AdminField label="Middle initial (optional)" name="middle" defaultValue={profile?.middle} maxLength={2}/>
+      <AdminField label="Middle initial (optional)" name="middle" placeholder="e.g. A" defaultValue={profile?.middle} maxLength={2}/>
       <AdminField label="Last name" name="last" defaultValue={profile?.last} placeholder="e.g. Reyes" maxLength={99} required/>
-      <AdminField label="Sex"><select name="sex" defaultValue={profile?.sex || ""} required><option value="">Select sex</option><option>Male</option><option>Female</option></select></AdminField>
+      <AdminField label="Gender"><select name="sex" defaultValue={profile?.sex || ""} required><option value="">Select gender</option><option>Male</option><option>Female</option></select></AdminField>
       <AdminField label="Date of birth" name="birthdate" type="date" defaultValue={profile?.birthdate} max={todayInManila()} required/>
       <AdminField label="Gmail address" value={email} readOnly/>
     </> : <>
@@ -666,7 +663,7 @@ function PeopleDirectory({accounts,setAccounts,actor,verifyActor,log,clock,catal
             ...Object.fromEntries(previous.map(([parent])=>[parent,classFilters[parent]])),[key]:event.target.value
           })}>
             <option value="">All {label.toLowerCase()}s</option>
-            {[...new Set(options)].sort((a,b)=>a.localeCompare(b)).map(option=><option key={option}>{option}</option>)}
+            {(key==="grade" ? schoolGrades : [...new Set(options)].sort((a,b)=>a.localeCompare(b))).map(option=><option key={option}>{option}</option>)}
           </select></AdminField>;
         })}
       </div>

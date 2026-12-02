@@ -7179,7 +7179,7 @@ html:has(.portal-screen :is([data-name="Navigation"], [data-name="Bottom navigat
 
   .portal-workspace [data-name="Header"] > :is([data-name="Notification Button"], [data-name="Notifications button"]) {
     left: auto;
-    right: 158px;
+    right: 24px;
     top: 29px;
   }
 
@@ -8198,7 +8198,16 @@ html:has(.portal-screen :is([data-name="Navigation"], [data-name="Bottom navigat
 .spec-form fieldset, .signup-spec fieldset { border: 1px solid #e1e9e4; border-radius: 14px; padding: 14px; min-width: 0; }
 .spec-form legend { padding-inline: 5px; color: #155644; font-weight: 750; }
 .spec-form :is(p, h2, h3, label, a), .spec-table :is(td, th) { overflow-wrap: anywhere; }
-.signup-spec { gap: 14px; }
+.signup-spec {
+  --admin-green: #125444;
+  --admin-soft: #eaf3f1;
+  --admin-danger: #9c1833;
+  gap: 14px;
+  color: #173e34;
+}
+.signup-spec .admin-field input::placeholder { color: #596960; opacity: 1; }
+.signup-spec .signup-notice-link { color: #125444; text-decoration: underline; font-weight: 700; }
+.signup-spec .signup-notice-link:focus-visible { outline: 2px solid #125444; outline-offset: 2px; }
 .signup-spec h1 { color: #123e36; font: 750 clamp(21px, 4vw, 30px)/1.2 Manrope,sans-serif; }
 .signup-spec > form { width: 100%; }
 .signup-spec .admin-field input { font-size: 16px; }
@@ -8304,6 +8313,34 @@ html:has(.portal-screen :is([data-name="Navigation"], [data-name="Bottom navigat
   right: calc(var(--student-header-inset) + 90px); width: 44px; box-shadow: none;
 }
 .admin-notifications-button { width: 44px; }
+.portal-notification-feed {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+.portal-workspace .portal-notification-feed {
+  --admin-green: #125444;
+  --admin-soft: #eaf3f1;
+  --admin-muted: #796f72;
+  --admin-paper: rgba(255,255,255,.66);
+  --admin-hero: linear-gradient(166deg,#06302b 0%,#095544 77%,#17876d 100%);
+  padding: 16px;
+  width: 100%;
+  color: #261f21;
+}
+.portal-workspace .student-notification-trigger {
+  position: absolute;
+  right: clamp(16px, 3vw, 24px);
+  top: 50%;
+  transform: translateY(-50%);
+}
+.portal-workspace [data-name="Header actions"]:has(.student-notification-trigger) {
+  position: static;
+}
+.portal-notification-feed .admin-card.admin-updates {
+  background: var(--admin-hero);
+  color: white;
+}
 .portal-workspace [data-name="Header"]:has(> .student-report-button) > :is(.student-report-button, a[data-name="Notification Button"]):hover,
 .admin-header-actions > button:hover { background: #ffffff33; }
 .admin-dialog output { display: block; padding: 16px; color: var(--admin-green); background: var(--admin-soft); border-radius: 14px; text-align: center; font: 700 24px Manrope,sans-serif; }
@@ -8858,5 +8895,11 @@ button.superadmin-row:hover:not(:disabled), .superadmin-row[aria-current] { back
     grid-template-columns: minmax(0, 1fr);
     grid-template-areas: "attention" "chart" "storage";
     gap: 14px;
+  }
+}
+@media (max-width: 767px) {
+  .portal-workspace [data-name="Header"] > :is([data-name="Notification Button"], [data-name="Notifications button"]) {
+    left: auto;
+    right: 16px;
   }
 }

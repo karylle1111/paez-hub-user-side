@@ -66,6 +66,26 @@ function AdminStudent({student,detail,children}) {
   </div>;
 }
 
+function NotificationBell({unread,current,onOpen}) {
+  return <button type="button" className="admin-notifications-button" aria-label={unread ? "Notifications, "+unread+" unread" : "Notifications"} aria-current={current ? "page" : undefined} onClick={onOpen}><AdminIcon name="Notifications"/></button>;
+}
+function NotificationFeed({items,filter,onFilter,onReadAll,onClear,onOpen,topic}) {
+  const unread=items.filter(item=>item.unread).length;
+  const visible=items.filter(item=>filter==="All" || item.unread);
+  return <section className="portal-notification-feed">
+    <AdminCard className="admin-hero admin-updates"><div><AdminLabel>Your updates</AdminLabel><h2>Stay in the loop.</h2><p>You have {unread} unread {unread===1 ? "notification" : "notifications"} {topic}.</p></div></AdminCard>
+    <div className="admin-toolbar"><div className="admin-tabs">{["All","Unread"].map(label=><AdminButton key={label} aria-pressed={filter===label} tone={filter===label ? "primary" : ""} onClick={()=>onFilter(label)}>{label}</AdminButton>)}</div>
+      <div className="admin-buttons"><AdminButton tone="plain" disabled={!unread} onClick={onReadAll}>Mark all as read</AdminButton><AdminButton tone="plain" disabled={!items.length} onClick={onClear}>Clear all</AdminButton></div>
+    </div>
+    {visible.length ? <div className="admin-grid">{[...new Set(visible.map(item=>item.group))].map(group=>{
+      const rows=visible.filter(item=>item.group===group);
+      const count=rows.filter(item=>item.unread).length;
+      return <AdminCard className="admin-notifications" key={group}><div><h2>{group}</h2><small>{count ? count+" unread" : "Already read"}</small></div>
+        {rows.map(item=><article key={item.id} className={item.unread ? "unread" : ""}><small>{item.category}</small><time>{item.time}</time><strong>{item.title}</strong><p>{item.detail}</p><button type="button" onClick={()=>onOpen(item)}>{item.label} &rsaquo;</button></article>)}
+      </AdminCard>;
+    })}</div> : <AdminCard>No {filter==="Unread" ? "unread " : ""}notifications.</AdminCard>}
+  </section>;
+}
 function AdminPortal({sync,onSyncPending,onRequestLogout,catalog,setCatalog,assessments,setAssessments,materials,setMaterials,results,accounts,facultyName,issue,log,issueCode,account,email,verifyActor,updateAccount}) {
   const [page,setPage] = React.useState("Home");
   const [subject,setSubject] = React.useState(0);
@@ -208,7 +228,7 @@ function AdminPortal({sync,onSyncPending,onRequestLogout,catalog,setCatalog,asse
     {["Issue Exemption Token","Unlock Student","Contact"].map(name=><AdminButton key={name} onClick={()=>open(name,student)}>{name}</AdminButton>)}
   </div>;
   const profileSettings = [
-    ["Edit Account Information","Update your name, sex, or birthdate"],
+    ["Edit Account Information","Update your name, gender, or birthdate"],
     ["Email Verification",account?.emailVerified ? "Verified" : "Verify Now (pending verification)"],
     ["Security Questions","Used for offline password recovery"],
     ["Change Password","Update your account password"]
@@ -320,21 +340,12 @@ function AdminPortal({sync,onSyncPending,onRequestLogout,catalog,setCatalog,asse
       </div><div className="admin-mobile-only admin-center">{closeExam}</div></>;
       break;
     case "Notifications":
-      content=<>
-        <AdminCard className="admin-hero admin-updates"><div><AdminLabel>Your updates</AdminLabel><h2>Stay in the loop.</h2><p>You have {unread} unread notifications about your classes.</p></div></AdminCard>
-        <div className="admin-toolbar">{tabs(["All","Unread"],notificationFilter,setNotificationFilter)}<div className="admin-buttons">
-          <AdminButton tone="plain" disabled={!unread} onClick={()=>setUnread(0)}>Mark all as read</AdminButton><AdminButton tone="plain" disabled={cleared} onClick={()=>open("Clear notifications")}>Clear all</AdminButton>
-        </div></div>
-        {cleared || (notificationFilter==="Unread" && !unread) ? <AdminCard>No {notificationFilter==="Unread"?"unread ":""}notifications.</AdminCard> :
-          <div className="admin-grid">{["Today","Yesterday"].filter(group=>group==="Today"||notificationFilter==="All").map((group,index)=><AdminCard className="admin-notifications" key={group}>
-            <div><h2>{group}</h2><small>{index?"Already read":unread+" unread"}</small></div>
-            {adminUpdates.slice(index?3:0,index?5:3).map(([label,heading,description,action,destination,time])=><article key={heading} className={!index&&unread?"unread":""}>
-              <small>{label}</small><time>{time}</time><strong>{label==="Sync" && !sync.pending ? "Pending records synchronized" : heading}</strong>
-              <p>{label==="Sync" && !sync.pending ? "The shared queue has no pending records." : description}</p>
-              <button onClick={()=>{if(destination==="Modules")setSubject(0);go(destination);}}>{label==="Sync" ? "View sync status" : action} ›</button>
-            </article>)}
-          </AdminCard>)}</div>}
-      </>;
+      content=<NotificationFeed items={cleared ? [] : adminUpdates.map(([category,title,detail,label,destination,time],index)=>({
+        id:title,category,title:category==="Sync" && !sync.pending ? "Pending records synchronized" : title,
+        detail:category==="Sync" && !sync.pending ? "The shared queue has no pending records." : detail,
+        label:category==="Sync" ? "View sync status" : label,destination,time,group:index<3 ? "Today" : "Yesterday",unread:index<3 && unread>0
+      }))} topic="about your classes" filter={notificationFilter} onFilter={setNotificationFilter} onReadAll={()=>setUnread(0)}
+        onClear={()=>open("Clear notifications")} onOpen={({destination})=>{if(destination==="Modules")setSubject(0);go(destination);}}/>;
       break;
     case "Upload material":
       content=<>{back("Home","Home")}{intro("Upload material","Share a PDF with your class through the Hub.")}
@@ -401,7 +412,7 @@ function AdminPortal({sync,onSyncPending,onRequestLogout,catalog,setCatalog,asse
         <span className="admin-mobile-mark"><img src="/assets/paez-mobile-mark.svg" alt=""/></span>
         <div><p>Admin Portal</p><h1>{title}</h1></div>
         <div className="admin-header-actions">
-          <button type="button" className="admin-notifications-button" aria-label={page==="Notifications"&&unread>0 ? "Notifications, "+unread+" unread" : "Notifications"} onClick={()=>go("Notifications")}><AdminIcon name="Notifications"/></button>
+          <NotificationBell unread={unread} current={page==="Notifications"} onOpen={()=>go("Notifications")}/>
         </div>
       </header>
       {classWorkspace && <div className="admin-class-tabs">{back("All subjects","Classes")}{tabs(adminClassTabs,page,go)}</div>}

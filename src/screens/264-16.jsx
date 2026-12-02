@@ -159,7 +159,7 @@ export default function LoginPagePolished() {
               <div className="screen-264-16-container-5" data-node-id="264:85" data-name="Container">
                 <div className="screen-264-16-text-2" data-node-id="264:86" data-name="Text">
                   <p className="screen-264-16-p-11" data-node-id="264:87">
-                    New to PAEZ?
+                    No account yet?
                   </p>
                 </div>
                 <div className="screen-264-16-button" data-node-id="264:88" data-name="Button">
