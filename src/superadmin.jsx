@@ -1,25 +1,15 @@
 const superadminHome = "System Overview";
-const superadminHubs = "Local Hubs & Network";
-const superadminSync = "Synchronization";
+const superadminSync = "Edge Hub & Sync Snapshot";
 const superadminNotifications = "Notifications";
 const superadminProfile = "Profile";
 const superadminAlerts = [
-  {id:"offline",category:"Hub connectivity",title:"HUMSS-A Hub is offline",detail:"Last contact at 09:32. The hub will stay queued until it reconnects.",time:"09:32",icon:"hubs",label:"View local hubs",destination:superadminHubs},
-  {id:"failed",category:"Synchronization",title:"STEM-A has a failed sync",detail:"An assessment submission timed out and needs to be retried.",time:"09:35",icon:"sync",label:"Open synchronization",destination:superadminSync},
+  {id:"failed",category:"Synchronization",title:"PAEZ-HUB-01 sync needs review",detail:"The preview queue includes a failed record.",time:"",icon:"sync",label:"View sync snapshot",destination:superadminSync},
 ];
 const superadminPrimary = [
-  ["Overview", "home", [[superadminHome],["Activity logs"]]],
-  ["Hubs & Sync", "hubs", [[superadminHubs, "Local Hubs"], [superadminSync, "Synchronization"]]],
-  ["People & Access", "people", [
-    ["Users & Academic Structure", "People directory"], ["Class archives"], ["Admins & Permissions", "Admins & Permissions"],
-  ]],
-  ["Storage & Data", "storage", [
-    ["Cloud & Storage", "Cloud settings"], ["Hardware settings"], ["Backups & Recovery", "Backups & Recovery"], ["Data Lifecycle", "Data Lifecycle"],
-  ]],
-  ["Governance", "shield", [
-    ["System settings"], ["Security & Audit Logs", "Security & Audit Logs"], ["Maintenance & Updates", "Maintenance & Updates"],
-  ]],
-  ["Reports", "reports", [["Academic Oversight & Reports"]]],
+  ["Overview", "home", [[superadminHome]]],
+  ["Hubs & Sync", "hubs", [[superadminSync]]],
+  ["People & Access", "people", [["Users & Academic Structure","People directory"],["Class archives"]]],
+  ["Storage & Backups", "storage", [["Cloud & Storage","Storage & Backups"],["Support triage"]]],
 ];
 const superadminMoreSections = superadminPrimary.slice(3);
 const superadminMorePanel = "More sections";
@@ -48,46 +38,83 @@ function SuperadminIcon({name}) {
   </picture>;
 }
 
-function SuperadminOverview({open,sync,children}) {
+function EdgeHubSnapshot({sync,onSyncPending}) {
+  const localEdge=["localhost","127.0.0.1"].includes(location.hostname);
   return <>
-    <section className="superadmin-hero">
+    <section className="superadmin-hero"><div className="superadmin-hero-inner">
+      <p>As of last sync</p><h2>PAEZ-HUB-01</h2><p>Intel Core i5-8400T Mini PC</p>
+      <p>{sync.lastSyncedAt ? timestamp(sync.lastSyncedAt)+" PHT" : "No completed sync in this preview"}</p>
+    </div></section>
+    <AdminCard><h2>Last sync batch</h2>
+      {sync.batch ? <p>{sync.batch.submissions} submissions, {sync.batch.auditLogs} audit logs, and {sync.batch.profiles} account updates</p> : <p>No batch recorded.</p>}
+      <p>{sync.batch?.failed ?? 0} failed in the last completed batch</p>
+      {localEdge && <><p>{sync.pending} records in the local preview queue</p>
+        <AdminButton tone="primary" disabled={!sync.pending && !sync.failed} onClick={onSyncPending}>{sync.failed ? "Sync now and retry failures" : "Sync now"}</AdminButton>
+      </>}
+    </AdminCard>
+  </>;
+}
+
+function SuperadminOverview({sync,syncHistory,governance,onNavigate}) {
+  const {accounts,catalog,clock,reports,logs,backupSnapshots}=governance;
+  const openBugs=reports.filter(item=>item.kind!=="Feedback" && item.status!=="Resolved").length;
+  const activeUsers=Object.values(accounts).filter(account=>["Student","Admin"].includes(account.role) && !account.suspended && !account.deletedAt && !account.purged).length;
+  const activeClasses=catalog.filter(entry=>classLifecycle(entry,clock)==="Active").length;
+  const backup=backupSnapshots["Cloud & Storage"];
+  const lastSync=sync.lastSyncedAt ? timestamp(sync.lastSyncedAt)+" PHT" : "Awaiting first sync";
+  const peak=Math.max(1,...syncHistory.map(sample=>sample.pending));
+  const attention=[
+    [sync.failed,sync.failed===1 ? "Failed sync record" : "Failed sync records",superadminSync],
+    [sync.pending,sync.pending===1 ? "Record queued for sync" : "Records queued for sync",superadminSync],
+    [openBugs,openBugs===1 ? "Open bug report" : "Open bug reports","Support triage"]
+  ].filter(([count])=>count>0);
+
+  return <div className="superadmin-dashboard">
+    <section className="superadmin-hero" aria-labelledby="overview-snapshot">
       <div className="superadmin-hero-inner">
-        <div className="superadmin-health-heading"><h2>Hub health</h2></div>
-        <dl className="superadmin-health">
-          {[["2 of 3","Hubs online"],["56","Connected users"],[sync.pending,"Pending records"],[sync.failed,"Failed sync"]].map(([value,label])=>
+        <div className="superadmin-health-heading">
+          <h2 id="overview-snapshot">PAEZ-HUB-01</h2>
+          <span>Single Edge Hub</span>
+        </div>
+        <dl className="superadmin-summary">
+          {[["Last hub sync",lastSync],["Active users",activeUsers],["Active classes",activeClasses],["Open bug reports",openBugs]].map(([label,value])=>
             <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
         </dl>
       </div>
     </section>
-    {children}
-    <div className="superadmin-columns superadmin-overview">
+    <div className="superadmin-dashboard-panels">
       <AdminCard className="superadmin-attention">
-        <div className="superadmin-section-heading"><h2>Needs attention</h2><SuperadminActions label="Actions for hub alerts"
-          actions={sync.failed>0 ? ["View HUMSS-A hub","Review failed sync"] : ["View HUMSS-A hub"]}
-          onSelect={action=>open(action==="View HUMSS-A hub" ? "HUMSS-A Hub" : "Retry failed record")}/></div>
-        <div className="superadmin-row">HUMSS-A offline · Last seen 09:32</div>
-        {sync.failed>0 && <div className="superadmin-row">STEM-A · 1 failed sync needs review</div>}
+        <h2>Needs attention</h2>
+        {attention.length ? <ul className="superadmin-attention-list">
+          {attention.map(([count,label,destination])=><li key={label}>
+            <button type="button" className="superadmin-row" onClick={()=>onNavigate(destination)}>
+              <span>{label}</span><strong>{count}</strong>
+            </button>
+          </li>)}
+        </ul> : <p>No failed syncs, pending records, or open bugs.</p>}
       </AdminCard>
       <AdminCard className="superadmin-chart">
         <h2>Sync activity</h2>
-        <p>Pending records over the last 24 hours</p>
-        <div className="superadmin-chart-body">
-          <div aria-hidden="true"><span>8</span><span>4</span><span>0</span></div>
-          <picture>
-            <source media="(max-width: 767px)" srcSet="/assets/superadmin-chart-mobile.svg"/>
-            <img src="/assets/superadmin-chart.svg" alt="Pending records peaked at eight and ended at three."/>
-          </picture>
-        </div>
-        <div className="superadmin-chart-time" aria-hidden="true"><span>24h ago</span><span>12h ago</span><span>Now</span></div>
+        <p>Recent pending record counts in this preview</p>
+        {syncHistory.length ? <ol className="superadmin-queue-chart" aria-label="Sync queue samples in chronological order">
+          {syncHistory.map(({time,pending},index)=><li key={time+"-"+index}>
+            <span className="superadmin-queue-track" aria-hidden="true"><span style={{"--queue-height":pending/peak*100+"%"}}/></span>
+            <strong>{pending}</strong>
+            <time dateTime={new Date(time).toISOString()} title={timestamp(time)+" PHT"}>
+              {new Intl.DateTimeFormat("en-PH",{hour:"2-digit",minute:"2-digit",hour12:false,timeZone:"Asia/Manila"}).format(time)}
+            </time>
+          </li>)}
+        </ol> : <p>Queue history will appear after the first sample.</p>}
       </AdminCard>
       <AdminCard className="superadmin-storage">
-        <div className="superadmin-section-heading"><h2>Storage &amp; backup</h2><SuperadminActions label="Actions for storage and backup" actions={["View cloud backup"]} onSelect={()=>open("Cloud vault backup")}/></div>
-        <label>Cloud database · 124 / 500 MB (25%)<progress max="500" value="124"/></label>
-        <p>Local SSD · 84 GB free</p>
-        <div className="superadmin-row">Last verified backup · Today, 02:00</div>
+        <h2>Storage &amp; backups</h2>
+        <p>{backup ? "Last backup · "+timestamp(backup.time)+" PHT" : "Awaiting first backup"}</p>
+        {backup && <p>{backup.count} records included</p>}
+        <AdminButton tone="soft" onClick={()=>onNavigate("Cloud & Storage")}>View storage and backups</AdminButton>
       </AdminCard>
     </div>
-  </>;
+    <ActivityLog logs={logs}/>
+  </div>;
 }
 
 function SuperadminNotifications({alerts,unread,filter,onFilter,onReadAll,onClear,onOpen}) {
@@ -187,11 +214,11 @@ function SuperadminProfile({sync,onNavigate,onRequestLogout,onInvite}) {
         <AdminLabel>Security &amp; access</AdminLabel>
         <h2>Account settings</h2>
         <div className="admin-rows">
-          <button className="admin-row admin-setting" type="button" onClick={()=>onNavigate("Admins & Permissions")}>
+          <button className="admin-row admin-setting" type="button" onClick={()=>onNavigate("Users & Academic Structure")}>
             <strong>Admins &amp; Permissions</strong><span>Manage access</span>
           </button>
-          <button className="admin-row admin-setting" type="button" onClick={()=>onNavigate("Security & Audit Logs")}>
-            <strong>Security &amp; Audit Logs</strong><span>Review activity</span>
+          <button className="admin-row admin-setting" type="button" onClick={()=>onNavigate(superadminHome)}>
+            <strong>Activity logs</strong><span>Review activity</span>
           </button>
           <button className="admin-row admin-setting" type="button" aria-haspopup="dialog" onClick={onInvite}>
             <strong>Invite staff</strong><span>Create an invite code</span>
@@ -292,37 +319,22 @@ function SuperadminActions({actions,onSelect,actionDisabled=()=>false,label="Act
   </div>;
 }
 
-function SuperadminPortal({sync,setSync,onSyncPending,onRequestLogout,onCreateInvite,governance}) {
+function SuperadminPortal({sync,syncHistory,onSyncPending,onRequestLogout,onCreateInvite,governance}) {
   const [page,setPage] = React.useState(superadminHome);
   const [panel,setPanel] = React.useState(null);
-  const [notice,setNotice] = React.useState(null);
   const [unread,setUnread] = React.useState(()=>superadminAlerts.map(alert=>alert.id));
   const [cleared,setCleared] = React.useState(false);
   const [filter,setFilter] = React.useState("All");
   const dialog = React.useRef(null);
-  const workflow = superadminWorkflows[panel];
-  const decisions = workflow?.controls.filter(([,outcome])=>outcome) ?? [];
-  const {eyebrow,headline,description,heading,rows,actions} = superadminPages[page] ?? {};
   const [section,,tabs=[]] = superadminPrimary.find(([, , destinations])=>destinations.some(([destination])=>page===destination)) ?? [];
   const moreIsCurrent = superadminMoreSections.some(([label])=>section===label);
   const alerts = cleared ? [] : superadminAlerts.filter(alert=>alert.id!=="failed" || sync.failed>0);
   const unreadCount = alerts.filter(alert=>unread.includes(alert.id)).length;
-  const syncRows = page===superadminSync ? [
-    `STEM-A · ${sync.pending} pending · ${sync.failed} failed`,
-    rows[1],
-    sync.assignment ? `HUMSS-A · Offline · Conflict resolved to ${sync.assignment}` : rows[2],
-    rows[3],
-  ] : rows;
 
   React.useEffect(()=>{
     if (panel && !dialog.current.open) dialog.current.showModal();
     if (!panel && dialog.current.open) dialog.current.close();
   },[panel]);
-  React.useEffect(()=>{
-    if (!notice) return;
-    const timer = setTimeout(()=>setNotice(null), 4500);
-    return ()=>clearTimeout(timer);
-  },[notice]);
 
   function close() {
     setPanel(null);
@@ -332,20 +344,6 @@ function SuperadminPortal({sync,setSync,onSyncPending,onRequestLogout,onCreateIn
     close();
     setPage(destination);
     window.scrollTo(0,0);
-  }
-
-  function completeWorkflow(label,outcome) {
-    if(panel==="Sync all nodes")onSyncPending();
-    if(panel==="Retry failed record")setSync(previous=>({...previous,failed:0}));
-    if(panel==="Inspect & resolve conflict")setSync(previous=>({...previous,assignment:label==="Keep local value" ? "STEM-B" : "STEM-A"}));
-    close();
-    setNotice({message:outcome});
-  }
-
-  function actionDisabled(action) {
-    return (action==="Sync all nodes" && sync.pending===0) ||
-      (action==="Retry failed record" && sync.failed===0) ||
-      (action==="Inspect & resolve conflict" && sync.assignment!==null);
   }
 
   return <div className="admin-shell superadmin-shell">
@@ -390,41 +388,23 @@ function SuperadminPortal({sync,setSync,onSyncPending,onRequestLogout,onCreateIn
       </header>
       {tabs.length > 1 && <SuperadminTabs key={section} section={section} tabs={tabs} page={page} onNavigate={navigate}/>}
       <div key={page} className="portal-page-content">
-      {page===superadminHome ? <SuperadminOverview open={setPanel} sync={sync}><ActivityLog {...governance}/></SuperadminOverview> :
-        page==="Activity logs" || page==="Security & Audit Logs" ? <ActivityLog {...governance}/> :
+      {page===superadminHome ? <SuperadminOverview sync={sync} syncHistory={syncHistory} governance={governance} onNavigate={navigate}/> :
+        page===superadminSync ? <EdgeHubSnapshot sync={sync} onSyncPending={onSyncPending}/> :
         page==="Users & Academic Structure" ? <PeopleDirectory {...governance}/> :
-        page==="Class archives" || page==="Data Lifecycle" ? <ClassArchive {...governance}/> :
-        page==="Cloud & Storage" || page==="Hardware settings" ? <InfrastructureSettings kind={page} sync={sync}
+        page==="Class archives" ? <ClassArchive {...governance}/> :
+        page==="Cloud & Storage" ? <InfrastructureSettings sync={sync} materials={governance.materials}
           backup={governance.backupSnapshots[page]} onBackup={()=>governance.previewBackup(page)}/> :
-        page==="System settings" ? <SupportDesk {...governance}/> :
+        page==="Support triage" ? <SupportDesk {...governance}/> :
         page===superadminProfile ? <SuperadminProfile sync={sync} onNavigate={navigate} onRequestLogout={onRequestLogout}
           onInvite={()=>setPanel("Invite staff")}/> :
         page===superadminNotifications ? <SuperadminNotifications alerts={alerts} unread={unread} filter={filter}
           onFilter={setFilter} onReadAll={()=>setUnread([])} onClear={()=>setPanel("Clear notifications")}
-          onOpen={alert=>{setUnread(items=>items.filter(id=>id!==alert.id));navigate(alert.destination);}}/> : <>
-        <section className="superadmin-hero">
-          <div className="superadmin-hero-inner">
-            <p>{eyebrow}</p><h2>{page===superadminSync ? `${sync.pending} pending · ${sync.failed} failed · ${sync.assignment ? 0 : 1} conflicts` : headline}</h2><p>{description}</p>
-          </div>
-        </section>
-          <AdminCard>
-            <div className="superadmin-section-heading">
-              <h2>{heading}</h2>
-              {actions.length>0 && <SuperadminActions actions={actions} actionDisabled={actionDisabled} onSelect={setPanel}/>}
-            </div>
-            {syncRows.map(row=>Array.isArray(row)
-              ? <div className="superadmin-row superadmin-section-heading" key={row[0]}>
-                  <div><strong>{row[0]}</strong><small>{row[1]}</small></div>
-                  <SuperadminActions label={"Actions for "+row[0]} actions={["View details"]} onSelect={()=>setPanel(row[2])}/>
-                </div>
-              : <div className="superadmin-row" key={row}>{row}</div>)}
-          </AdminCard>
-      </>}
+          onOpen={alert=>{setUnread(items=>items.filter(id=>id!==alert.id));navigate(alert.destination);}}/> : null}
       </div>
     </main>
     <dialog ref={dialog} className="admin-dialog superadmin-modal"
       aria-labelledby="superadmin-dialog-title"
-      aria-describedby={workflow ? "superadmin-dialog-details" : undefined} onCancel={close}>
+      onCancel={close}>
       {panel && <SuperadminModalClose onClose={close}/>}
       {panel==="Invite staff" ? <SuperadminInvite onCreate={onCreateInvite} onClose={close}/> :
         panel===superadminMorePanel ? <>
@@ -436,21 +416,6 @@ function SuperadminPortal({sync,setSync,onSyncPending,onRequestLogout,onCreateIn
           </button>)}
         </div>
         <div className="admin-buttons"><AdminButton tone="primary" onClick={close}>Close</AdminButton></div>
-      </> : workflow ? <>
-        <h2 id="superadmin-dialog-title">{workflow.title}</h2>
-        <div className="superadmin-modal-card" id="superadmin-dialog-details">
-          <AdminLabel>Details</AdminLabel>
-          <ul className="superadmin-modal-values">
-            {workflow.details.map(line=><li key={line}>{line}</li>)}
-          </ul>
-        </div>
-        <div className="admin-buttons">
-          {decisions.length ? <>
-            {decisions.map(([label,outcome])=><AdminButton key={label} type="button" tone={decisions.length===1 ? "primary" : "soft"}
-              onClick={()=>completeWorkflow(label,outcome)}>{label}</AdminButton>)}
-            <AdminButton onClick={close}>Cancel</AdminButton>
-          </> : <AdminButton tone="primary" onClick={close}>{workflow.controls[0]?.[0] || "Close"}</AdminButton>}
-        </div>
       </> : panel==="Clear notifications" && <>
         <h2 id="superadmin-dialog-title">Clear all notifications?</h2>
         <div className="superadmin-modal-card">This clears the notification list in this preview.</div>
@@ -460,6 +425,5 @@ function SuperadminPortal({sync,setSync,onSyncPending,onRequestLogout,onCreateIn
         </div>
       </>}
     </dialog>
-    <div className="superadmin-status" role="status">{notice && <div className="portal-status">{notice.message}</div>}</div>
   </div>;
 }

@@ -8149,7 +8149,7 @@ html:has(.portal-screen :is([data-name="Navigation"], [data-name="Bottom navigat
 .admin-resource { grid-template-columns: minmax(0, 1fr) auto auto; }
 .admin-resource > :last-child { grid-column: -2; }
 .admin-resource strong { overflow-wrap: anywhere; }
-.admin-record-filters > div { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)) auto; gap: 16px; align-items: end; }
+.admin-record-filters > div { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)) auto; gap: 16px; align-items: end; }
 .admin-record-filters select { min-height: 36px; width: auto; max-width: 100%; border-radius: 999px; background: white; }
 .admin-record-scroll { overflow-x: auto; }
 .admin-record-scroll:focus-visible { outline: 2px solid #16846c; outline-offset: 3px; }
@@ -8753,4 +8753,110 @@ button.superadmin-row:hover:not(:disabled), .superadmin-row[aria-current] { back
   .superadmin-nav button { width: 100%; min-width: 0; min-height: 52px; font-size: 11px; }
   .superadmin-nav button span { width: 30px; height: 28px; }
   .superadmin-nav button[aria-current] b { font-weight: 700; }
+}
+
+.spec-password { position: relative; }
+.spec-password .admin-field input, .spec-password .field-control { padding-right: 3rem; }
+.spec-password > button {
+  position: absolute;
+  right: .4rem;
+  bottom: .25rem;
+  display: grid;
+  place-items: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  color: inherit;
+}
+
+.student-material-viewer { width: 100%; min-height: 420px; border: 0; }
+
+.superadmin-dashboard { display: grid; gap: 20px; min-width: 0; }
+.superadmin-summary {
+  display: grid;
+  grid-template-columns: minmax(0, 1.65fr) repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin: 0;
+}
+.superadmin-summary > div {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid #ffffff28;
+  border-radius: 14px;
+  background: #ffffff0e;
+}
+.superadmin-summary dt { color: #d1e9e0; font-size: 13px; }
+.superadmin-summary dd { margin: 0; font: 700 26px/1.2 Manrope, sans-serif; }
+.superadmin-summary > div:first-child dd { font-size: 16px; line-height: 1.45; }
+.superadmin-dashboard-panels {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1.4fr) minmax(0, 1fr);
+  grid-template-areas: "attention chart storage";
+  gap: 16px;
+}
+.superadmin-dashboard-panels > .admin-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 0;
+}
+.superadmin-dashboard-panels > .admin-card p { margin: 0; }
+.superadmin-dashboard-panels .admin-button { margin-top: auto; }
+.superadmin-attention-list { display: grid; gap: 8px; width: 100%; }
+.superadmin-attention-list .superadmin-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  text-align: left;
+}
+.superadmin-attention-list .superadmin-row:hover { background: #d5eee4; }
+.superadmin-queue-chart {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 4px;
+  width: 100%;
+  font-size: 12px;
+  text-align: center;
+}
+.superadmin-queue-chart li { display: grid; justify-items: center; gap: 3px; }
+.superadmin-queue-chart time { font-variant-numeric: tabular-nums; font-size: 10px; }
+.superadmin-queue-track {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  width: 100%;
+  height: 64px;
+  border-bottom: 1px solid #c6dfd4;
+}
+.superadmin-queue-track > span {
+  width: min(65%, 24px);
+  height: var(--queue-height);
+  border-radius: 5px 5px 0 0;
+  background: #10725c;
+}
+.superadmin-activity { display: grid; gap: 16px; }
+.superadmin-activity .spec-filter { grid-template-columns: minmax(180px, 1.5fr) repeat(4, minmax(125px, 1fr)); }
+
+@media (max-width: 1100px) {
+  .superadmin-activity .spec-filter { grid-template-columns: repeat(auto-fit, minmax(min(145px, 100%), 1fr)); }
+}
+@media (max-width: 900px) {
+  .superadmin-dashboard-panels {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-areas: "attention chart" "storage storage";
+  }
+}
+@media (max-width: 600px) {
+  .superadmin-dashboard { gap: 14px; }
+  .superadmin-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .superadmin-dashboard-panels {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: "attention" "chart" "storage";
+    gap: 14px;
+  }
 }

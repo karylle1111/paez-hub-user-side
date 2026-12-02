@@ -66,7 +66,7 @@ function AdminStudent({student,detail,children}) {
   </div>;
 }
 
-function AdminPortal({sync,onSyncPending,onRequestLogout,catalog,setCatalog,assessments,setAssessments,materials,setMaterials,results,accounts,facultyName,issue,log,issueCode}) {
+function AdminPortal({sync,onSyncPending,onRequestLogout,catalog,setCatalog,assessments,setAssessments,materials,setMaterials,results,accounts,facultyName,issue,log,issueCode,account,email,verifyActor,updateAccount}) {
   const [page,setPage] = React.useState("Home");
   const [subject,setSubject] = React.useState(0);
   const [query,setQuery] = React.useState("");
@@ -134,13 +134,20 @@ function AdminPortal({sync,onSyncPending,onRequestLogout,catalog,setCatalog,asse
   }
   function open(name,student=null) { setDialog({name,student}); }
   function complete(name,value) { setDialog({name,value}); }
-  function exportRecords() {
-    const csv = ["Student,Subject,Assessment,Score,Status",...records.map(([name,score,state])=>
-      [name,className,assessmentName,score,state].map(csvCell).join(","))].join("\r\n");
+  function selectRecordClass(index) {
+    setSubject(index);
+    setRecordAssessment("Midterm Examination");
+  }
+  const recordGrade=catalog[subject][5].grade;
+  const recordClasses=catalog.map((entry,index)=>({entry,index})).filter(({entry})=>["Active","Archived"].includes(classLifecycle(entry)));
+  function exportRecords(fields) {
+    const format=fields.get("format");
+    const csv = ["Grade,Section,Subject,Assessment,Student,Score,Status",...records.map(([name,score,state])=>
+      [recordGrade,section,className,assessmentName,name,score,state].map(csvCell).join(","))].join("\r\n");
     const url = URL.createObjectURL(new Blob([csv],{type:"text/csv;charset=utf-8"}));
     const link = document.createElement("a");
     link.href=url;
-    link.download=classCode+"-records.csv";
+    link.download=classCode+"-"+format+".csv";
     link.click();
     setTimeout(()=>URL.revokeObjectURL(url),1000);
     setDialog(null);
@@ -200,7 +207,12 @@ function AdminPortal({sync,onSyncPending,onRequestLogout,catalog,setCatalog,asse
   const studentActions = student => <div className="admin-student-actions">
     {["Issue Exemption Token","Unlock Student","Contact"].map(name=><AdminButton key={name} onClick={()=>open(name,student)}>{name}</AdminButton>)}
   </div>;
-  const profileSettings = [["Security Questions","Used for offline recovery"],["Change Password","Update your account password"],["Network Configuration","Hub connection settings"]];
+  const profileSettings = [
+    ["Edit Account Information","Update your name, sex, or birthdate"],
+    ["Email Verification",account?.emailVerified ? "Verified" : "Verify Now (pending verification)"],
+    ["Security Questions","Used for offline password recovery"],
+    ["Change Password","Update your account password"]
+  ];
   const intro = (heading,description) => <AdminCard className="admin-intro"><h2>{heading}</h2><p>{description}</p></AdminCard>;
   let content;
   switch(page) {
@@ -228,7 +240,7 @@ function AdminPortal({sync,onSyncPending,onRequestLogout,catalog,setCatalog,asse
       break;
     case "Classes":
       content=<><div><AdminButton tone="primary" onClick={()=>open("Create class")}>Create class</AdminButton></div><div className="admin-grid admin-classes">{catalog.map((entry,index)=>classLifecycle(entry)==="Active" && <button key={entry[3]} className="admin-class" onClick={()=>{setSubject(index);go("Students");}}>
-        <span className="admin-avatar">{entry[0]}</span><div><small>{entry[5].grade} · {entry[2]}</small><h2>{entry[1]}</h2><p>{entry[5].description}</p><p>{entry[5].day} {entry[5].start} {entry[5].end && "– "+entry[5].end}</p><p>{entry[4]} enrolled students</p></div><span className="admin-mobile-only">›</span>
+        <span className="admin-avatar">{entry[0]}</span><div><small>{entry[5].grade} · {entry[2]}</small><h2>{entry[1]}</h2><p>{entry[5].description}</p><p>{entry[5].day} {entry[5].start} {entry[5].end && "– "+entry[5].end}</p><p>{entry[4]} enrolled students</p><p>Class code {entry[3]}</p></div><span className="admin-mobile-only">›</span>
       </button>)}</div></>;
       break;
     case "Students":
@@ -261,8 +273,9 @@ function AdminPortal({sync,onSyncPending,onRequestLogout,catalog,setCatalog,asse
     case "Records":
       content=<>
         <AdminCard className="admin-record-filters"><AdminLabel>Filter &amp; export</AdminLabel><div>
-          <AdminField label="Filter by subject"><select value={subject} onChange={event=>{setSubject(Number(event.target.value));setRecordAssessment("Midterm Examination");}}>{catalog.map((entry,index)=><option value={index} key={entry[3]}>{entry[1]}</option>)}</select></AdminField>
-          <AdminField label="Section"><select value={section} onChange={event=>setSubject(catalog.findIndex(entry=>entry[2]===event.target.value))}>{[...new Set(catalog.map(entry=>entry[2]))].map(group=><option key={group}>{group}</option>)}</select></AdminField>
+          <AdminField label="Grade level"><select value={recordGrade} onChange={event=>selectRecordClass(recordClasses.find(({entry})=>entry[5].grade===event.target.value).index)}>{[...new Set(recordClasses.map(({entry})=>entry[5].grade))].map(grade=><option key={grade}>{grade}</option>)}</select></AdminField>
+          <AdminField label="Section"><select value={section} onChange={event=>selectRecordClass(recordClasses.find(({entry})=>entry[5].grade===recordGrade && entry[2]===event.target.value).index)}>{[...new Set(recordClasses.filter(({entry})=>entry[5].grade===recordGrade).map(({entry})=>entry[2]))].map(group=><option key={group}>{group}</option>)}</select></AdminField>
+          <AdminField label="Subject"><select value={subject} onChange={event=>selectRecordClass(Number(event.target.value))}>{recordClasses.filter(({entry})=>entry[5].grade===recordGrade && entry[2]===section).map(({entry,index})=><option value={index} key={entry[3]}>{entry[1]}</option>)}</select></AdminField>
           <AdminField label="Assessment"><select value={recordAssessment} onChange={event=>setRecordAssessment(event.target.value)}><option value="Midterm Examination">{subject===0 ? "Midterm Examination" : "Select an assessment"}</option>
             {assessments.filter(item=>item.subject===subject&&item.id&&item.state==="Published").map(item=><option key={item.id} value={item.id}>{item.title}</option>)}</select></AdminField>
           <AdminButton tone="success" onClick={()=>open("Export records")}>Download CSV Spreadsheet</AdminButton>
@@ -278,13 +291,14 @@ function AdminPortal({sync,onSyncPending,onRequestLogout,catalog,setCatalog,asse
       break;
     case "Profile":
       content=<>
-        <AdminCard className="admin-profile"><span className="admin-avatar">PS</span><div><h2>Prof. Santos</h2><p>Senior High School Math Department <span>·</span> <a href="mailto:prof.santos@earist.edu.ph">prof.santos@earist.edu.ph</a></p></div><span className="admin-pill">Pending verification</span></AdminCard>
+        <AdminCard className="admin-profile"><span className="admin-avatar">PS</span><div><h2>{facultyName}</h2><p>{email || "Senior High School Department"}</p></div><span className="admin-pill">{account?.emailVerified ? "Verified" : "Pending verification"}</span></AdminCard>
         <div className="admin-grid">
           <AdminCard><AdminLabel>System status</AdminLabel><h2>Offline &amp; Sync</h2><div className="admin-rows">
-            {[["Local Storage","24.5 GB Free"],["Cloud Sync",sync.lastSyncedAt ? "Last synced: "+sync.lastSyncedAt.toLocaleTimeString([], {hour:"numeric",minute:"2-digit"}) : "No sync run this session"],["Pending Sync",sync.pending ? `${sync.pending} waiting` : "No pending records"],["Failed Sync",sync.failed]].map(([label,value])=><div className="admin-row admin-setting" key={label}><strong>{label}</strong><span>{value}</span></div>)}
+            {[["Edge Hub","PAEZ-HUB-01"],["Cloud Sync",sync.lastSyncedAt ? "Last synced: "+timestamp(sync.lastSyncedAt)+" PHT" : "No sync run this session"],["Pending Sync",sync.pending ? `${sync.pending} waiting` : "No pending records"],["Failed Sync",sync.failed]].map(([label,value])=><div className="admin-row admin-setting" key={label}><strong>{label}</strong><span>{value}</span></div>)}
           </div><AdminButton tone="primary" aria-haspopup="dialog" disabled={!sync.pending} onClick={()=>open("Sync pending records")}>Sync All</AdminButton></AdminCard>
           <AdminCard><AdminLabel>Security &amp; access</AdminLabel><h2>Account Settings</h2><div className="admin-rows">
             {profileSettings.map(([label,value])=><button className="admin-row admin-setting" key={label} onClick={()=>open(label)}><strong>{label}</strong><span>{value}</span></button>)}
+          <button type="button" className="admin-row admin-setting" onClick={issue}><strong>Report an issue</strong><span>Send a bug report or feedback</span></button>
           </div><AdminButton tone="danger filled admin-desktop-logout" onClick={onRequestLogout}>Sign out</AdminButton></AdminCard>
         </div><div className="admin-mobile-only"><AdminButton tone="danger filled" onClick={onRequestLogout}>Sign out</AdminButton></div>
       </>;
@@ -388,7 +402,6 @@ function AdminPortal({sync,onSyncPending,onRequestLogout,catalog,setCatalog,asse
         <div><p>Admin Portal</p><h1>{title}</h1></div>
         <div className="admin-header-actions">
           <button type="button" className="admin-notifications-button" aria-label={page==="Notifications"&&unread>0 ? "Notifications, "+unread+" unread" : "Notifications"} onClick={()=>go("Notifications")}><AdminIcon name="Notifications"/></button>
-          <button type="button" className="admin-report-button" aria-haspopup="dialog" onClick={issue}>Report</button>
         </div>
       </header>
       {classWorkspace && <div className="admin-class-tabs">{back("All subjects","Classes")}{tabs(adminClassTabs,page,go)}</div>}
@@ -420,6 +433,13 @@ function AdminPortal({sync,onSyncPending,onRequestLogout,catalog,setCatalog,asse
           <AdminButton onClick={()=>setDialog(null)}>Cancel</AdminButton>
           <AdminButton tone="primary" disabled={!sync.pending} onClick={()=>{onSyncPending();setDialog(null);setStatus("Pending records synchronized.");}}>Start sync</AdminButton>
         </div>
+      </> : profileSettings.some(([name])=>name===dialog?.name) ? <>
+        <h2 id="admin-dialog-title">{dialog.name}</h2>
+        <AdminAccountSettings kind={dialog.name} account={account} email={email} verify={verifyActor} onSave={(changes)=>{
+          updateAccount(changes,dialog.name);
+          setDialog(null);
+          setStatus("Account settings updated.");
+        }} onClose={()=>setDialog(null)}/>
       </> : dialog && <><AdminLabel>Admin Portal</AdminLabel><h2 id="admin-dialog-title">{dialog.name}</h2>
         <AdminDialogBody dialog={dialog} classLabel={classLabel} recordAssessment={assessmentName} onCancel={()=>setDialog(null)}
           onComplete={complete} onGo={go} onExport={exportRecords} onCloseExam={()=>setClosed(true)}
@@ -460,6 +480,7 @@ function AssessmentEditor({initial,catalog,subject,onSave,onExit}) {
     update("questions",draft.questions.map(question=>question.id===id ? {...question,...changes} : question));
   }
   function addQuestion() {
+    if(draft.questions.length>=100)return;
     update("questions",[...draft.questions,{id:crypto.randomUUID(),kind:"single",prompt:"",choices:["","","",""],answer:"",points:"1"}]);
   }
   function moveQuestion(index,offset) {
@@ -474,7 +495,11 @@ function AssessmentEditor({initial,catalog,subject,onSave,onExit}) {
   function submit(event) {
     event.preventDefault();
     if(!draft.title.trim() || !validWindow(draft.start,draft.end) || classLifecycle(catalog[draft.subject])!=="Active") {
-      setError("Enter a title, select an active class, and set an end time after the start time.");
+      setError("Enter a title, select an active class, and schedule a current or future start time with a later end time.");
+      return;
+    }
+    if(draft.questions.length>100) {
+      setError("An assessment can contain up to 100 questions.");
       return;
     }
     if(step===1 && !draft.questions.length) {
@@ -539,7 +564,7 @@ function AssessmentEditor({initial,catalog,subject,onSave,onExit}) {
             <QuestionAnswerEditor question={question} update={changes=>updateQuestion(question.id,changes)}/>
             {draft.scoring==="custom" && <AdminField label="Points" type="number" min="1" step="1" required value={question.points} onChange={event=>updateQuestion(question.id,{points:event.target.value})}/>}
           </AdminCard>)}
-          <AdminButton tone="outline" onClick={addQuestion}>+ Add question</AdminButton>
+          <AdminButton tone="outline" disabled={draft.questions.length>=100} onClick={addQuestion}>+ Add question</AdminButton>
         </>}
         {step===2 && <AdminCard className="assessment-preview">
           <h3>Student preview</h3>
@@ -590,15 +615,7 @@ function AdminDialogBody({dialog,classLabel,recordAssessment,onCancel,onComplete
       return <>{summary}<AdminLabel>Institutional email</AdminLabel><a className="admin-button soft" href={"mailto:"+address}>{address}</a><div className="admin-buttons"><AdminButton onClick={onCancel}>Done</AdminButton></div></>;
     }
     case "Export records":
-      return form(<><p className="admin-inset">{classLabel}<br/>{recordAssessment}<br/>CSV spreadsheet</p><p>Includes student, subject, assessment, score, and status.</p></>,onExport,"Download CSV");
-    case "Security Questions":
-      return form(<><p>Update the questions used for offline recovery.</p>{[1,2].map(index=><React.Fragment key={index}><AdminField label={"Security question "+index}><select required defaultValue=""><option value="" disabled>Select a question</option><option>What was your childhood nickname?</option><option>What was the name of your first school?</option><option>What is a place you remember visiting?</option></select></AdminField><AdminField label={"Answer "+index} type="password" required/></React.Fragment>)}</>,
-        ()=>onComplete("Security questions saved","The form passed validation in this preview."),"Save questions");
-    case "Change Password":
-      return form(<><AdminField label="Current password" type="password" autoComplete="current-password" required/>
-        <AdminField label="New password" type="password" autoComplete="new-password" minLength="12" pattern="(?=.*[A-Z])(?=.*[a-z])(?=.*[0-9])(?=.*[^A-Za-z0-9]).{12,}" title="Use at least 12 characters with uppercase, lowercase, a number, and a special character." name="password" required/>
-        <AdminField label="Confirm new password" type="password" autoComplete="new-password" name="confirm" required onChange={()=>setCopyStatus("")}/><p role="status">{copyStatus}</p></>,
-        fields=>fields.get("password")===fields.get("confirm")?onComplete("Password form validated","The form passed validation in this preview."):setCopyStatus("The new passwords must match."),"Change password");
+      return form(<><p className="admin-inset">{classLabel}<br/>{recordAssessment}<br/>CSV spreadsheet</p><AdminField label="Export format"><select name="format"><option value="records">Assessment records</option><option value="SF5-preview">SF5 preview</option><option value="SF10-preview">SF10 preview</option></select></AdminField><p>Includes grade, section, subject, assessment, student, score, and status.</p></>,onExport,"Download CSV");
     case "Network Configuration":
       return form(<><p>Configure the connection to the classroom Hub.</p><AdminField label="Hub address" type="text" placeholder="paez-hub.local" required/><AdminField label="Port" type="number" min="1" max="65535" defaultValue="443" required/></>,
         ()=>onComplete("Network configuration checked","The form passed validation in this preview."),"Connect & sync");

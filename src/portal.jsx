@@ -77,9 +77,9 @@ function DesignNode({ tag, props, slots }) {
       state.schoolwork);
   }
   if(page===CLASSES && id==="264:438") slots=state.enrolledCount+" ENROLLED";
-  if(["264:263","264:401","264:486","264:647","264:767","264:1614"].includes(id)) {
-    return <button type="button" className="student-report-button" aria-haspopup="dialog" onClick={state.openReport}>Report</button>;
-  }
+  if(id==="264:846") return React.createElement(tag,props,...React.Children.toArray(slots),
+    <button type="button" className="admin-button soft" aria-haspopup="dialog" onClick={state.openReport}>Report an issue</button>);
+  if(id==="264:1614")return null;
   if(name==="Connection status" || ["264:263","264:401","264:486","264:647","264:767","264:1787","264:1844","264:1885","264:1951"].includes(id)) return null;
   if(id==="264:117") return <SignupForm className={props.className} onBack={()=>action("264:118")} onCreate={state.completeSignup}/>;
   if(name==="dark simplified w/ bg" && page!==START && page!==SIGNUP){
@@ -98,17 +98,18 @@ function DesignNode({ tag, props, slots }) {
   if(name==="Checkbox") return <input type="checkbox" aria-label="Remember me" className="portal-checkbox" data-node-id={id}/>;
   if(page===ACCOUNT_CREATED) {
     if(id==="264:1300") slots=state.signupDetails?.name || slots;
-    if(id==="264:1303") slots=state.signupDetails?.number || slots;
+    if(id==="264:1301") return null;
     if(id==="264:1306") slots=state.signupDetails?.username || slots;
   }
   if(state.studentAccount) {
-    if(id==="264:798")slots="Learner Reference Number";
-    if(id==="264:800")slots=state.studentAccount.lrn;
+    if(id==="264:798")slots="Date of birth";
+    if(id==="264:800")slots=state.studentAccount.birthdate || "\u2014";
     if(id==="264:804")slots="Gmail address";
     if(id==="264:806" || id==="264:883")slots=state.studentAccount.email;
     if(id==="264:879")slots=state.studentAccount.name.split(/\s+/).slice(0,2).map(part=>part[0]).join("").toUpperCase();
     if(id==="264:882")slots=state.studentAccount.name;
-    if(id==="264:887")slots="Email verification pending";
+    if(id==="264:887")return state.studentAccount.emailVerified ? React.createElement(tag,props,"Email verified") :
+      <button type="button" className="admin-button soft" onClick={state.verifyStudentEmail}>Verify email</button>;
   }
   if(name==="Reason input" || /textarea/i.test(name||"")) return <textarea aria-label="Reason" placeholder={contentText(slots)} className="portal-reason"/>;
   if(id==="264:1001"){
@@ -245,25 +246,21 @@ function ClearNotifications({onCancel,onConfirm}) {
   </div>;
 }
 
-function SignOutDialog({open,onCancel,onConfirm,superadmin=false}) {
+function SignOutDialog({open,onCancel,onConfirm}) {
   const dialog = React.useRef(null);
   React.useEffect(()=>{
     if (open && !dialog.current.open) dialog.current.showModal();
     if (!open && dialog.current.open) dialog.current.close();
   },[open]);
 
-  return <dialog className={superadmin ? "admin-dialog superadmin-modal" : "portal-dialog sign-out-dialog"} ref={dialog} onCancel={onCancel}
+  return <dialog className="portal-dialog sign-out-dialog" ref={dialog} onCancel={onCancel}
     aria-labelledby="sign-out-title" aria-describedby="sign-out-description">
-    {superadmin && <SuperadminModalClose onClose={onCancel}/>}
     <h2 id="sign-out-title">Sign out?</h2>
-    <p id="sign-out-description" className={superadmin ? "superadmin-modal-card" : undefined}>You’ll return to the sign-in screen.</p>
-    {superadmin ? <div className="admin-buttons">
-      <AdminButton tone="primary" onClick={onConfirm}>Sign out</AdminButton>
-      <AdminButton onClick={onCancel}>Cancel</AdminButton>
-    </div> : <div className="sign-out-actions">
-      <button type="button" onClick={onCancel}>Cancel</button>
+    <p id="sign-out-description">You’ll return to the sign-in screen.</p>
+    <div className="sign-out-actions">
+      <button type="button" autoFocus onClick={onCancel}>Cancel</button>
       <button type="button" onClick={onConfirm}>Sign out</button>
-    </div>}
+    </div>
   </dialog>;
 }
 
@@ -326,7 +323,8 @@ function Shell() {
   const [clock,setClock]=React.useState(Date.now);
   const utilityDialog=React.useRef(null);
   const [signupDetails,setSignupDetails]=React.useState(null);
-  const [sync,setSync]=React.useState({pending:3,failed:1,assignment:null,lastSyncedAt:null});
+  const [sync,setSync]=React.useState({pending:0,failed:0,lastSyncedAt:null});
+  const [syncHistory,setSyncHistory]=React.useState([]);
   const [modal,setModal]=React.useState(null);
   const [confirmSignOut,setConfirmSignOut]=React.useState(false);
   const [prior,setPrior]=React.useState(HOME);
@@ -353,6 +351,10 @@ function Shell() {
     return ()=>clearInterval(timer);
   },[]);
   React.useEffect(()=>{
+    const sample={time:Date.now(),pending:sync.pending};
+    setSyncHistory(history=>[...history.slice(-7),sample]);
+  },[sync.pending,sync.lastSyncedAt]);
+  React.useEffect(()=>{
     const expiring=catalog.map((entry,index)=>({entry,index,status:classLifecycle(entry,clock)}));
     const autoArchived=expiring.filter(({entry,status})=>status==="Archived" && !entry[5].archivedAt);
     const purging=expiring.filter(({entry,status})=>status==="Purged" && !entry[5].purged);
@@ -373,7 +375,11 @@ function Shell() {
     }
     if(accounts.length) {
       const emails=new Set(accounts.map(([email])=>email));
-      setStaffAccounts(items=>Object.fromEntries(Object.entries(items).map(([email,account])=>[email,emails.has(email) ? {purged:true} : account])));
+      const removeExpiredAccounts=items=>Object.fromEntries(Object.entries(items).filter(([email])=>!emails.has(email)));
+      setStaffAccounts(removeExpiredAccounts);
+      setMemberships(removeExpiredAccounts);
+      setMakeupWindows(removeExpiredAccounts);
+      setResults(removeExpiredAccounts);
       log("Purged expired accounts",String(emails.size),"System");
     }
   },[clock]);
@@ -429,13 +435,15 @@ function Shell() {
     if (!account || account.role!==role || await staffPasswordDigest(password, account.salt)!==account.passwordDigest) {
       return "The email or password doesn’t match an account for this portal.";
     }
+    log("Signed in",account.name,account.role,account.name);
     setActor(email);
     if(role==="Student")return navigate(HOME);
     openStaffWorkspace();
   }
-  function log(action,detail="",roleOverride) {
+  function log(action,detail="",roleOverride,nameOverride) {
     const role=roleOverride || staffSession || "Student";
-    setLogs(items=>[{id:crypto.randomUUID(),time:Date.now(),name:roleOverride || staffAccounts[actor]?.name || role,role,action,detail,environment:"Local preview"},...items]);
+    setSync(previous=>({...previous,pending:previous.pending+1}));
+    setLogs(items=>[{id:crypto.randomUUID(),time:Date.now(),name:nameOverride || (roleOverride==="System" ? "System" : staffAccounts[actor]?.name || role),role,action,detail,environment:"Local Edge (PAEZ-HUB-01)"},...items]);
   }
   function issueCode(data) {
     if(classLifecycle(catalog[data.subject])!=="Active")return null;
@@ -453,7 +461,9 @@ function Shell() {
   const studentKey=actor || "demo";
   const studentClasses=memberships[studentKey] || (actor ? [] : [0]);
   function joinWithCode(code) {
-    const access=accessCodes[code.toUpperCase()];
+    const normalizedCode=code.trim().toUpperCase();
+    const classIndex=catalog.findIndex(entry=>entry[3]===normalizedCode);
+    const access=accessCodes[normalizedCode] || (classIndex>=0 ? {subject:classIndex,start:0,end:Infinity} : null);
     const now=Date.now();
     if(!access || access.used || now<access.start || now>=access.end || classLifecycle(catalog[access.subject])!=="Active")return false;
     if(!studentClasses.includes(access.subject)) {
@@ -481,10 +491,11 @@ function Shell() {
     if (!invite || Object.hasOwn(staffAccounts,invite.email)) return "This invite is no longer available.";
     const salt = crypto.randomUUID();
     const passwordDigest = await staffPasswordDigest(fields.password,salt);
-    const name=[fields.first,fields.middle,fields.last].map(value=>value.trim()).filter(Boolean).join(" ");
+    const name=profileName(fields);
     const recoveryHashes=await Promise.all(recovery.map(async ({question,answer})=>({question,digest:await staffPasswordDigest(normalizeRecovery(answer),salt)})));
-    setStaffAccounts(accounts=>({...accounts,[invite.email]:{role:invite.role,name,salt,passwordDigest,recovery:recoveryHashes}}));
+    setStaffAccounts(accounts=>({...accounts,[invite.email]:{role:invite.role,name,profile:accountProfile(fields),salt,passwordDigest,recovery:recoveryHashes}}));
     setStaffInvitations(items=>Object.fromEntries(Object.entries(items).filter(([,item])=>item.email!==invite.email)));
+    log("Created staff account",name,invite.role,name);
     setRole(invite.role);
     navigate(START);
     setNotice("Staff account created. Sign in with your email and password.");
@@ -541,13 +552,13 @@ function Shell() {
   async function completeSignup(fields,recovery) {
     const email=fields.email.trim().toLowerCase();
     if(Object.hasOwn(staffAccounts,email))return "This email is already registered.";
-    if(Object.values(staffAccounts).some(account=>account.lrn===fields.lrn))return "This LRN is already registered.";
     const salt=crypto.randomUUID();
     const passwordDigest=await staffPasswordDigest(fields.password,salt);
     const recoveryHashes=await Promise.all(recovery.map(async ({question,answer})=>({question,digest:await staffPasswordDigest(normalizeRecovery(answer),salt)})));
-    const name=[fields.first,fields.middle,fields.last].map(value=>value.trim()).filter(Boolean).join(" ");
-    setStaffAccounts(items=>({...items,[email]:{name,lrn:fields.lrn,role:"Student",salt,passwordDigest,recovery:recoveryHashes}}));
-    setSignupDetails({name,number:fields.lrn,username:email});
+    const name=profileName(fields);
+    setStaffAccounts(items=>({...items,[email]:{name,profile:accountProfile(fields),role:"Student",salt,passwordDigest,recovery:recoveryHashes}}));
+    log("Created student account",name,"Student",name);
+    setSignupDetails({name,username:email});
     navigate(ACCOUNT_CREATED);
   }
   function submitIssue(data) {
@@ -564,13 +575,14 @@ function Shell() {
     return Boolean(account && await staffPasswordDigest(password,account.salt)===account.passwordDigest);
   }
   function finishAssessment(result) {
+    setSync(previous=>({...previous,pending:previous.pending+1}));
     setResults(items=>({...items,[studentKey]:{...items[studentKey],[attempt.id]:result}}));
     log("Submitted assessment",attempt.title);
     setAttempt(null);
     setUtility(null);
   }
   const signedInAccount=staffAccounts[actor];
-  const studentAccount=signedInAccount?.role==="Student" ? {name:signedInAccount.name,lrn:signedInAccount.lrn,email:actor} : null;
+  const studentAccount=signedInAccount?.role==="Student" ? {name:signedInAccount.name,birthdate:signedInAccount.profile?.birthdate,emailVerified:signedInAccount.emailVerified,email:actor} : null;
   const schoolwork=page===CLASSES ? <StudentSchoolwork catalog={catalog}
     memberships={studentAccount ? studentClasses : studentClasses.filter(index=>index!==0 ||
       assessments.some(item=>item.subject===index && item.state==="Published") ||
@@ -585,7 +597,7 @@ function Shell() {
       }
     }}/> : null;
   const enrolledCount=studentClasses.filter(index=>["Active","Archived"].includes(classLifecycle(catalog[index],clock))).length;
-  const context={page,action,role,signIn,signupDetails,completeSignup,studentAccount,schoolwork,enrolledCount,openReport:()=>setUtility("issue"),
+  const context={page,action,role,signIn,signupDetails,completeSignup,studentAccount,schoolwork,enrolledCount,openReport:()=>setUtility("issue"),verifyStudentEmail:()=>setUtility("verify-email"),
     openStaffWorkspace:()=>{setActor("");if(role==="Student")navigate(HOME);else openStaffWorkspace();},
     openStaffInvite:()=>navigate(STAFF_SETUP),openStaffAccess:()=>setModal("staff"),goHome:()=>navigate(HOME),seconds,answer,flag,confirmed,examResult,cleared,unread,filter,worksheets,setWorksheets};
   function requestSignOut() {
@@ -593,11 +605,16 @@ function Shell() {
   }
   function syncPendingRecords() {
     const lastSyncedAt = new Date();
-    setSync(previous=>previous.pending ? {...previous,pending:0,lastSyncedAt} : previous);
+    const batch={submissions:Object.values(results).reduce((total,items)=>total+Object.values(items).filter(item=>!item.synced).length,0),
+      auditLogs:logs.filter(item=>!item.synced).length,profiles:Object.values(staffAccounts).filter(item=>item.is_synced===0).length,failed:0};
+    const recordsBytes=new Blob([JSON.stringify({accounts:staffAccounts,catalog,assessments,results,logs,reports})]).size;
+    setSync(previous=>({...previous,pending:0,failed:0,lastSyncedAt,batch,storage:{recordsBytes}}));
+    setLogs(items=>items.map(item=>({...item,synced:true})));
+    setResults(items=>Object.fromEntries(Object.entries(items).map(([student,entries])=>[student,Object.fromEntries(Object.entries(entries).map(([id,item])=>[id,{...item,synced:true}]))])));
+    setStaffAccounts(items=>Object.fromEntries(Object.entries(items).map(([email,item])=>[email,item.is_synced===0 ? {...item,is_synced:1} : item])));
   }
   function previewBackup(kind) {
-    setBackupSnapshots(items=>({...items,[kind]:{time:Date.now(),count:sync.pending}}));
-    syncPendingRecords();
+    setBackupSnapshots(items=>({...items,[kind]:{time:Date.now(),count:Object.keys(staffAccounts).length+assessments.length+logs.length+reports.length+Object.values(results).reduce((total,items)=>total+Object.keys(items).length,0)}}));
     log("Requested preview backup",kind);
   }
   function signOut() {
@@ -657,21 +674,36 @@ function Shell() {
     {staffSession==="Admin" ? <AdminPortal sync={sync} onSyncPending={syncPendingRecords} onRequestLogout={requestSignOut}
       catalog={catalog} setCatalog={setCatalog} assessments={assessments} setAssessments={setAssessments}
       materials={materials} setMaterials={setMaterials} results={results} accounts={staffAccounts} facultyName={staffAccounts[actor]?.name || "Demo faculty"}
-      issue={()=>setUtility("issue")} log={log} issueCode={issueCode}/> :
-      staffSession==="Superadmin" ? <SuperadminPortal sync={sync} setSync={setSync} onSyncPending={syncPendingRecords}
+      issue={()=>setUtility("issue")} log={log} issueCode={issueCode}
+      account={staffAccounts[actor]} email={actor} verifyActor={verifyActor} updateAccount={(changes,action)=>{
+        setStaffAccounts(items=>({...items,[actor]:{...items[actor],...changes,is_synced:0}}));
+        setSync(previous=>({...previous,pending:previous.pending+(staffAccounts[actor].is_synced===0 ? 0 : 1)}));
+        log(action);
+      }}/> :
+      staffSession==="Superadmin" ? <SuperadminPortal sync={sync} syncHistory={syncHistory} onSyncPending={syncPendingRecords}
         onCreateInvite={createStaffInvite} onRequestLogout={requestSignOut}
-        governance={{catalog,setCatalog,memberships,accounts:staffAccounts,setAccounts:setStaffAccounts,reports,setReports,logs,log,clock,actor,verifyActor,assessments,results,backupSnapshots,previewBackup}}/> : studentPortal}
+        governance={{catalog,setCatalog,memberships,accounts:staffAccounts,setAccounts:setStaffAccounts,reports,setReports,logs,log,clock,actor,verifyActor,materials,backupSnapshots,previewBackup}}/> : studentPortal}
     <dialog className={`admin-dialog spec-utility${utility==="issue" ? " report-dialog" : ""}`} ref={utilityDialog}
       aria-labelledby={utility==="issue" ? "issue-title" : undefined}
-      aria-label={utility==="assessment" ? "Assessment attempt" : undefined} onCancel={event=>{
+      aria-label={utility==="assessment" ? "Assessment attempt" : utility==="verify-email" ? "Verify your email" : undefined} onCancel={event=>{
       if(attempt)event.preventDefault();
       else setUtility(null);
     }}>
+      {utility==="verify-email" && <section className="spec-form">
+        <h2>Verify your email</h2>
+        <PreviewEmailCode email={actor} onVerified={()=>{
+          setStaffAccounts(items=>({...items,[actor]:{...items[actor],emailVerified:true}}));
+          log("Verified email",actor);
+          setUtility(null);
+          setNotice("Email verified.");
+        }}/>
+        <AdminButton onClick={()=>setUtility(null)}>Close</AdminButton>
+      </section>}
       {utility==="issue" && <IssueForm onClose={()=>setUtility(null)} onSubmit={submitIssue}/>}
       {utility==="assessment" && attempt && <AssessmentAttempt key={attempt.id} assessment={attempt} onComplete={finishAssessment}/>}
     </dialog>
     {notice&&<div className="portal-status" role="status">{notice}</div>}
-    <SignOutDialog open={confirmSignOut} onCancel={()=>setConfirmSignOut(false)} onConfirm={signOut} superadmin={staffSession==="Superadmin"}/>
+    <SignOutDialog open={confirmSignOut} onCancel={()=>setConfirmSignOut(false)} onConfirm={signOut}/>
   </>;
 }
 

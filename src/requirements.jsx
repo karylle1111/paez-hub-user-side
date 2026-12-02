@@ -1,5 +1,7 @@
+const accountProfile = ({first,middle,last,suffix,sex,birthdate})=>({first:first.trim(),middle:middle.trim(),last:last.trim(),suffix:suffix.trim(),sex,birthdate});
+const profileName = ({first,middle,last,suffix})=>[first,middle,last,suffix].map(value=>value.trim()).filter(Boolean).join(" ");
 const schoolGrades = ["Grade 11","Grade 12"];
-const schoolStrands = ["STEM","ABM","HUMSS","TVL"];
+const schoolStrands = ["ABM","STEM","HUMSS","GAS"];
 const securityQuestions = [
   "What was the name of your childhood best friend?",
   "What is the nickname only your family uses for you?",
@@ -24,7 +26,9 @@ const questionTypes = {"single":"Multiple choice","boolean":"True or false","tex
 const classTitle = entry=>entry ? entry.slice(1,3).join(" · ") : "";
 const timestamp = value=>new Intl.DateTimeFormat("en-PH",{dateStyle:"medium",timeStyle:"short",timeZone:"Asia/Manila"}).format(new Date(value));
 const scheduleTime = value=>Date.parse(value+"+08:00");
-const validWindow = (start,end)=>Number.isFinite(scheduleTime(start)) && scheduleTime(end)>scheduleTime(start);
+const manilaDateTime = ()=>new Date(Date.now()+8*3600000).toISOString().slice(0,16);
+const todayInManila = ()=>manilaDateTime().slice(0,10);
+const validWindow = (start,end)=>scheduleTime(start)>=scheduleTime(manilaDateTime()) && scheduleTime(end)>scheduleTime(start);
 function classLifecycle(entry,now=Date.now()) {
   const details=entry[5];
   if(details.purged)return "Purged";
@@ -51,18 +55,76 @@ function ClassTarget({classes,value,onChange}) {
   })}</div>;
 }
 function ScheduleFields({start,end,onStart,onEnd}) {
-  return <><AdminField label="Start date and time (PHT)" name="start" type="datetime-local" required value={start} onChange={onStart}/>
-    <AdminField label="End date and time (PHT)" name="end" type="datetime-local" required value={end} onChange={onEnd}/></>;
+  return <><AdminField label="Start date and time (PHT)" name="start" type="datetime-local" min={manilaDateTime()} required value={start} onChange={onStart}/>
+    <AdminField label="End date and time (PHT)" name="end" type="datetime-local" min={manilaDateTime()} required value={end} onChange={onEnd}/></>;
+}
+function PasswordEye({visible}) {
+  return <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true"><path d="M2 12s4-6 10-6 10 6 10 6-4 6-10 6-10-6-10-6Z"/><circle cx="12" cy="12" r="2.5"/>{visible && <path d="m4 3 16 18"/>}</svg>;
+}
+function PasswordField({label,...props}) {
+  const [visible,setVisible]=React.useState(false);
+  return <div className="spec-password"><AdminField label={label} {...props} type={visible ? "text" : "password"}/>
+    <button type="button" aria-label={(visible ? "Hide " : "Show ")+label.toLowerCase()} aria-pressed={visible} onClick={()=>setVisible(!visible)}>
+      <PasswordEye visible={visible}/>
+    </button>
+  </div>;
 }
 function PasswordChecklist({value}) {
+  const complete=passwordRules.every(([,test])=>test(value));
+  const [hidden,setHidden]=React.useState(false);
+  React.useEffect(()=>{
+    setHidden(false);
+    if(complete){
+      const timer=setTimeout(()=>setHidden(true),3000);
+      return ()=>clearTimeout(timer);
+    }
+  },[complete]);
+  if(hidden && complete)return null;
   return <ul className="password-checklist" aria-label="Password requirements">{passwordRules.map(([label,test])=>{
     const met=test(value);
     return <li key={label} data-met={met}><span className="password-requirement-icon" aria-hidden="true">{met ? "✓" : ""}</span>
       <span>{label}<span className="visually-hidden">{met ? " (met)" : " (not met)"}</span></span></li>;
   })}</ul>;
 }
+const signupNotice = [
+  [false, "Effective Date: December 2026"],
+  [false, "Platform: PAEZ Hub (Portable Assessment and Examination Zone)"],
+  [false, "Institution: Timoteo Paez Integrated High School — Senior High School Department"],
+  [true, "1. Acceptance of Terms and Scope of Service"],
+  [false, "By signing in, registering an account, or accessing PAEZ Hub (Portable Assessment and Examination Zone), you agree to comply with these Terms and Conditions. PAEZ Hub is a hybrid educational assessment and learning platform operated for the Senior High School students and faculty of Timoteo Paez Integrated High School. The system operates in two environments: Mode A (Offline Classroom Edge Hub) via the local classroom server and Mode B (Online Cloud Portal) for remote assessments and record synchronization."],
+  [true, "2. User Roles, Eligibility, and Account Security"],
+  [false, "Authorized Roles: Access is strictly restricted to verified members of the school community under three roles: User (Student), Admin (Teacher), and Superadmin (School IT Personnel)."],
+  [false, "Registration Accuracy: You agree to provide true, accurate, and complete registration details (including your Full Name, Username or Email, Grade Level, Strand, and Section). Teacher (Admin) accounts require a valid, single-use Authorization Code issued by School IT (Superadmin)."],
+  [false, "Credential Confidentiality: You are solely responsible for safeguarding your password, active session PINs, and makeup exemption tokens. Sharing accounts, logging in on behalf of another student, or allowing unauthorized individuals to access your session is strictly prohibited."],
+  [true, "3. Academic Integrity and Assessment Rules"],
+  [false, "PAEZ Hub is designed to uphold fair and honest classroom testing. While using the platform, you agree not to:"],
+  [false, "Share, distribute, or bypass the teacher-issued 4-digit Classroom PIN or makeup exemption tokens."],
+  [false, "Switch browser tabs, open external applications, use unauthorized messaging tools, or capture screenshots during an active quiz or examination."],
+  [false, "Attempt to inspect, alter, inject, or tamper with local browser storage, network packets, database records, or automated grading scripts."],
+  [false, "Submit plagiarized work or impersonate another learner during offline or online assessments."],
+  [false, "Any detected tab-switching anomalies, unauthorized access attempts, or integrity violations are automatically logged by the system and reported to your supervising Teacher (Admin) and School IT (Superadmin) for appropriate academic and disciplinary action under school policies."],
+  [true, "4. Intellectual Property and View-Only Learning Materials"],
+  [false, "All study modules, PDF handouts, review materials, quiz questions, and system interfaces hosted on PAEZ Hub are the intellectual property of Timoteo Paez Integrated High School, its faculty authors, and the PAEZ Hub development team."],
+  [false, "Learning modules are provided strictly for view-only personal study within the PAEZ Hub Progressive Web App (PWA)."],
+  [false, "Unauthorized downloading, screen-recording, printing, selling, or uploading of school modules and test items to external websites or group chats is strictly prohibited."],
+  [true, "5. Data Privacy Notice (Republic Act No. 10173 Compliance)"],
+  [false, "PAEZ Hub respects and protects your personal information in compliance with Republic Act No. 10173 (Data Privacy Act of 2012) and National Privacy Commission (NPC) guidelines for educational institutions:"],
+  [false, "Data Collected: The system collects only essential educational data under the principles of transparency, legitimate purpose, and proportionality—specifically your Full Name, Username/Email, Role, Grade Level, Strand, Section, optional Learner Reference Number (when required by your teacher), assessment responses, quiz scores, and basic security audit logs."],
+  [false, "Purpose of Processing: Your information is processed exclusively to verify class rosters, administer offline and online quizzes, auto-save answers during network interruptions, synchronize local classroom server records with the Cloud Vault, and generate official gradebook summaries (such as DepEd SF5 and SF10 exports)."],
+  [false, "Security and Retention: PAEZ Hub protects your records using encrypted passwords, role-based access controls, authenticated sync tokens, and restricted database permissions. Assessment records are retained only for the duration of the active academic term and system evaluation period, after which they are securely archived or purged in accordance with school retention policies."],
+  [false, "Rights of Data Subjects and Minor Learners: Under Section 16 of RA 10173, learners—and parents or legal guardians on behalf of minor students—have the right to be informed, access their personal and academic assessment records, request the correction of inaccurate entries, and request the blocking or deletion of data that is no longer necessary for its declared educational purpose."],
+  [true, "6. System Availability and Offline-to-Cloud Synchronization"],
+  [false, "Auto-Save and Submission: PAEZ Hub includes local browser auto-save features to protect student answers against temporary Wi-Fi drops. However, it remains the user's responsibility to stay connected to the designated classroom Wi-Fi (Mode A) or stable internet connection (Mode B) until the on-screen submission confirmation appears."],
+  [false, "Maintenance: School IT (Superadmin) may temporarily restrict portal access for scheduled database synchronization, security updates, or hardware maintenance."],
+  [true, "7. Account Suspension and Termination"],
+  [false, "School IT (Superadmin) and authorized faculty (Admin) reserve the right to suspend, lock, or revoke access for any account found to be using falsified credentials, attempting unauthorized server access, or violating academic integrity standards."],
+  [true, "8. Amendments and Contact Information"],
+  [false, "These Terms and Conditions may be updated as PAEZ Hub transitions across development phases and school implementation policies. Continued use of the platform following any update constitutes acceptance of the revised terms."],
+  [false, "For account recovery, grade record verification, or data privacy inquiries, please coordinate directly with your Subject Teacher (Admin), School IT Personnel (Superadmin), or the Timoteo Paez Integrated High School Administration."]
+];
+
 function SignupForm({className,onBack,onCreate,invite}) {
-  const [fields,setFields]=React.useState({first:"",middle:"",last:"",lrn:"",email:invite?.email || "",password:""});
+  const [fields,setFields]=React.useState({first:"",middle:"",last:"",suffix:"",sex:"",birthdate:"",email:invite?.email || "",password:"",confirm:""});
   const [recovery,setRecovery]=React.useState(()=>securityQuestions.slice(0,3).map(()=>({question:"",answer:""})));
   const [touched,setTouched]=React.useState({});
   const [submitTried,setSubmitTried]=React.useState(false);
@@ -77,14 +139,17 @@ function SignupForm({className,onBack,onCreate,invite}) {
     first:personNamePattern.test(fields.first.trim()) ? "" : "Enter 1–99 letters. Spaces and hyphens are allowed.",
     middle:!fields.middle || /^[A-Za-zÑñ]{1,2}$/.test(fields.middle) ? "" : "Enter one or two letters.",
     last:personNamePattern.test(fields.last.trim()) ? "" : "Enter 1–99 letters. Spaces and hyphens are allowed.",
-    lrn:invite || /^[0-9]{12}$/.test(fields.lrn) ? "" : "Enter exactly 12 digits.",
+    sex:fields.sex ? "" : "Choose your sex.",
+    birthdate:fields.birthdate && fields.birthdate<=todayInManila() ? "" : "Enter a birthdate through today.",
+    confirm:fields.confirm && fields.confirm===fields.password ? "" : "The passwords must match.",
     email:gmailPattern.test(fields.email.trim()) ? "" : "Enter an address ending in @gmail.com.",
     password:passwordRules.every(([,pass])=>pass(fields.password)) ? "" : "Meet all password requirements."
   };
   function field(key,label,props={}) {
     const warning=(submitTried || touched[key]) && errors[key];
-    return <div className="spec-form-field"><AdminField label={label} {...props} value={fields[key]} onBlur={()=>setTouched(previous=>({...previous,[key]:true}))}
-      onChange={event=>setFields(previous=>({...previous,[key]:key==="lrn" ? event.target.value.replace(/\D/g,"").slice(0,12) : event.target.value}))}
+    const Input=props.type==="password" ? PasswordField : AdminField;
+    return <div className="spec-form-field"><Input label={label} {...props} value={fields[key]} onBlur={()=>setTouched(previous=>({...previous,[key]:true}))}
+      onChange={event=>setFields(previous=>({...previous,[key]:event.target.value}))}
       aria-invalid={warning ? true : undefined} aria-describedby={warning ? "signup-error-"+key : undefined}/>
       {warning && <small id={"signup-error-"+key} className="assessment-error">{warning}</small>}</div>;
   }
@@ -107,13 +172,17 @@ function SignupForm({className,onBack,onCreate,invite}) {
     <h1>{invite ? "Set up your "+invite.role+" account" : "Create your account"}</h1>
     <form className="spec-form" onSubmit={submit} noValidate>
       <fieldset className="spec-form"><legend>{invite ? "Staff identity" : "Student identity"}</legend>
-        {field("first","First name",{maxLength:99,autoComplete:"given-name"})}
+        {field("first","First name",{maxLength:99,autoComplete:"given-name",placeholder:"e.g. Maria"})}
         {field("middle","Middle initial (optional)",{maxLength:2})}
-        {field("last","Last name",{maxLength:99,autoComplete:"family-name"})}
-        {!invite && field("lrn","Learner Reference Number (LRN)",{inputMode:"numeric",maxLength:12})}
-        {field("email","Gmail address",{type:"email",autoComplete:"email",readOnly:Boolean(invite)})}
+        {field("last","Last name",{maxLength:99,autoComplete:"family-name",placeholder:"e.g. Reyes"})}
+        {field("suffix","Suffix (optional)",{maxLength:12,placeholder:"e.g. Jr."})}
+        <AdminField label="Sex"><select value={fields.sex} onChange={event=>setFields(previous=>({...previous,sex:event.target.value}))}><option value="">Select sex</option><option>Male</option><option>Female</option></select></AdminField>
+        {submitTried && errors.sex && <small className="assessment-error">{errors.sex}</small>}
+        {field("birthdate","Date of birth",{type:"date",max:todayInManila(),autoComplete:"bday"})}
+        {field("email","Gmail address",{type:"email",autoComplete:"email",placeholder:"name@gmail.com",readOnly:Boolean(invite)})}
         {field("password","Password",{type:"password",autoComplete:"new-password"})}
         <PasswordChecklist value={fields.password}/>
+        {field("confirm","Confirm password",{type:"password",autoComplete:"new-password",placeholder:"Re-enter your password"})}
       </fieldset>
       <fieldset className="spec-form"><legend>Security questions</legend>
         {recovery.map((item,index)=><div key={index} className="spec-form">
@@ -121,7 +190,7 @@ function SignupForm({className,onBack,onCreate,invite}) {
             <option value="">Choose a question</option>{securityQuestions.map(question=><option key={question} disabled={recovery.some((other,i)=>i!==index&&other.question===question)}>{question}</option>)}
           </select></AdminField>
           {submitTried && !item.question && <small className="assessment-error">Choose a security question.</small>}
-          <AdminField label={"Answer "+(index+1)} type="password" maxLength={99} value={item.answer} onChange={event=>updateRecovery(index,{answer:event.target.value})}/>
+          <PasswordField label={"Answer "+(index+1)} placeholder="Enter your answer" maxLength={99} value={item.answer} onChange={event=>updateRecovery(index,{answer:event.target.value})}/>
           {submitTried && !recoveryPattern.test(item.answer.trim()) && <small className="assessment-error">Enter 1–99 letters and spaces.</small>}
         </div>)}
       </fieldset>
@@ -141,23 +210,126 @@ function SignupForm({className,onBack,onCreate,invite}) {
       <AdminButton tone="primary" type="submit" disabled={busy}>{invite ? "Create staff account" : "Create student account"}</AdminButton>
     </form>
     <dialog className="admin-dialog spec-terms" ref={terms} aria-labelledby="signup-notice-title">
-      <h2 id="signup-notice-title">Terms and Privacy Notice</h2>
+      <h2 id="signup-notice-title">PAEZ Hub Terms and Conditions &amp; Data Privacy Notice</h2>
       <div ref={termsCopy} tabIndex={0} className="spec-terms-copy" onScroll={event=>{
         const {scrollTop,clientHeight,scrollHeight}=event.currentTarget;
         if(scrollTop+clientHeight>=scrollHeight-2)setReadEnd(true);
       }}>
-        <h3>Preview use</h3><p>This preview is for evaluating PAEZ Hub workflows. Use sample information when testing registration, assessments, and classroom features.</p>
-        <h3>Account details</h3><p>Your name, LRN, and email identify your account within this preview session. Your password and recovery answers are used to verify access to the account.</p>
-        <h3>Classroom activity</h3><p>Teachers use your submissions and results to review classroom work. Superadmins can review issue reports and manage account and class status.</p>
-        <h3>Online services</h3><p>School-approved policies and online email verification will be provided by the deployed service. Preview data is cleared when the page reloads.</p>
+        {signupNotice.map(([heading,line],index)=>heading ? <h3 key={index}>{line}</h3> : <p key={index}>{line}</p>)}
       </div>
       <div className="admin-buttons"><AdminButton onClick={()=>terms.current.close()}>Close</AdminButton><AdminButton tone="primary" disabled={!readEnd} onClick={()=>{setReviewed(true);terms.current.close();}}>I’ve read the notice</AdminButton></div>
     </dialog>
   </div>;
 }
+function PreviewEmailCode({email,onVerified}) {
+  const [challenge,setChallenge]=React.useState(null);
+  const [error,setError]=React.useState("");
+  const [online,setOnline]=React.useState(()=>navigator.onLine);
+  React.useEffect(()=>{
+    const update=()=>setOnline(navigator.onLine);
+    window.addEventListener("online",update);
+    window.addEventListener("offline",update);
+    return ()=>{window.removeEventListener("online",update);window.removeEventListener("offline",update);};
+  },[]);
+  function send() {
+    const code=String(100000+crypto.getRandomValues(new Uint32Array(1))[0]%900000);
+    setChallenge({code,expires:Date.now()+300000,attempts:0});
+    setError("");
+  }
+  return <form className="spec-form" onSubmit={event=>{
+    event.preventDefault();
+    if(!online || !challenge)return;
+    if(Date.now()>=challenge.expires || challenge.attempts>=3)return setError("This code is no longer valid. Request a new one.");
+    if(new FormData(event.currentTarget).get("code")===challenge.code)return onVerified();
+    const attempts=challenge.attempts+1;
+    setChallenge({...challenge,attempts});
+    setError(attempts===3 ? "Too many incorrect attempts. Request a new code." : "Incorrect code. Attempts left: "+(3-attempts));
+  }}>
+    <p>{email}</p>
+    {!online && <p>Connect to the internet to use email verification.</p>}
+    <AdminButton tone="soft" disabled={!online} onClick={send}>{challenge ? "Resend code" : "Send code"}</AdminButton>
+    {challenge && <>
+      <p>Preview email code: <strong>{challenge.code}</strong>. Valid for 5 minutes.</p>
+      <AdminField label="6-digit code" name="code" inputMode="numeric" pattern="[0-9]{6}" maxLength={6} autoComplete="one-time-code" required/>
+      <AdminButton tone="primary" type="submit" disabled={!online || challenge.attempts>=3}>Verify code</AdminButton>
+    </>}
+    {error && <p className="assessment-error" role="alert">{error}</p>}
+  </form>;
+}
+
+function AdminAccountSettings({kind,account,email,verify,onSave,onClose}) {
+  const [password,setPassword]=React.useState("");
+  const [error,setError]=React.useState("");
+  const [busy,setBusy]=React.useState(false);
+  const [questions,setQuestions]=React.useState(()=>Array.from({length:3},(_,index)=>account?.recovery?.[index]?.question || ""));
+  const profile=account?.profile;
+  const edit=kind==="Edit Account Information";
+  const security=kind==="Security Questions";
+  if(!account)return <><p>Sign in with a registered Admin account to edit settings.</p><AdminButton onClick={onClose}>Close</AdminButton></>;
+  if(kind==="Email Verification")return <>
+    {account.emailVerified ? <p>Verified ✓</p> : <PreviewEmailCode email={email} onVerified={()=>onSave({emailVerified:true})}/>}
+    <AdminButton onClick={onClose}>Close</AdminButton>
+  </>;
+  return <form className="spec-form" onSubmit={async event=>{
+    event.preventDefault();
+    if(busy)return;
+    const values=Object.fromEntries(new FormData(event.currentTarget));
+    setError("");
+    setBusy(true);
+    try {
+      if(edit){
+        const next=accountProfile({...values,suffix:profile?.suffix || ""});
+        if(!personNamePattern.test(next.first) || !personNamePattern.test(next.last) ||
+          (next.middle && !/^[A-Za-zÑñ]{1,2}$/.test(next.middle)) || next.birthdate>todayInManila())return setError("Check your name and date of birth.");
+        return onSave({name:profileName(next),profile:next});
+      }
+      if(!await verify(values.current))return setError("Enter your current password.");
+      if(security){
+        const answers=questions.map((_,index)=>normalizeRecovery(values["answer-"+index]));
+        if(answers.some(answer=>!recoveryPattern.test(answer)))return setError("Use letters and spaces for recovery answers.");
+        const recovery=await Promise.all(questions.map(async(question,index)=>({question,digest:await staffPasswordDigest(answers[index],account.salt)})));
+        return onSave({recovery});
+      }
+      if(!passwordRules.every(([,test])=>test(password)))return setError("Meet all password requirements.");
+      if(password!==values.confirm)return setError("The passwords must match.");
+      onSave({passwordDigest:await staffPasswordDigest(password,account.salt)});
+    } catch {setError("The changes could not be saved. Try again.");}
+    finally {setBusy(false);}
+  }}>
+    {edit ? <>
+      <AdminField label="First name" name="first" defaultValue={profile?.first} placeholder="e.g. Maria" maxLength={99} required/>
+      <AdminField label="Middle initial (optional)" name="middle" defaultValue={profile?.middle} maxLength={2}/>
+      <AdminField label="Last name" name="last" defaultValue={profile?.last} placeholder="e.g. Reyes" maxLength={99} required/>
+      <AdminField label="Sex"><select name="sex" defaultValue={profile?.sex || ""} required><option value="">Select sex</option><option>Male</option><option>Female</option></select></AdminField>
+      <AdminField label="Date of birth" name="birthdate" type="date" defaultValue={profile?.birthdate} max={todayInManila()} required/>
+      <AdminField label="Gmail address" value={email} readOnly/>
+    </> : <>
+      <PasswordField label="Current password" name="current" autoComplete="current-password" required/>
+      {security ? questions.map((question,index)=><div className="spec-form" key={index}>
+        <AdminField label={"Security question "+(index+1)}><select value={question} required onChange={event=>{
+          const value=event.target.value;
+          setQuestions(items=>items.map((item,i)=>i===index ? value : item));
+        }}>
+          <option value="">Choose a question</option>
+          {securityQuestions.map(option=><option key={option} disabled={questions.includes(option) && option!==question}>{option}</option>)}
+        </select></AdminField>
+        <PasswordField label={"Answer "+(index+1)} name={"answer-"+index} maxLength={99} required/>
+      </div>) : <>
+        <PasswordField label="New password" autoComplete="new-password" value={password} onChange={event=>setPassword(event.target.value)} required/>
+        <PasswordChecklist value={password}/>
+        <PasswordField label="Confirm password" name="confirm" autoComplete="new-password" required/>
+      </>}
+    </>}
+    {error && <p className="assessment-error" role="alert">{error}</p>}
+    <div className="admin-buttons"><AdminButton onClick={onClose} disabled={busy}>Cancel</AdminButton><AdminButton type="submit" tone="primary" disabled={busy}>Save changes</AdminButton></div>
+  </form>;
+}
+
 function AccountRecovery({accounts,role,onReset,onCancel}) {
   const [email,setEmail]=React.useState("");
   const [selected,setSelected]=React.useState("");
+  const [method,setMethod]=React.useState(()=>navigator.onLine ? "cloud" : "local");
+  const [verified,setVerified]=React.useState(false);
   const [password,setPassword]=React.useState("");
   const [error,setError]=React.useState("");
   const [busy,setBusy]=React.useState(false);
@@ -168,32 +340,47 @@ function AccountRecovery({accounts,role,onReset,onCancel}) {
     setError("");
     if(!account) {
       const address=email.trim().toLowerCase(), match=accounts[address];
-      if(!gmailPattern.test(address) || !match?.recovery?.length || match.role!==role || match.deletedAt || match.suspended)return setError("Enter the Gmail address for an active account with recovery questions.");
+      if(!gmailPattern.test(address) || !match || match.role!==role || match.deletedAt || match.suspended)return setError("Enter the Gmail address for an active account.");
+      if(method==="cloud" && (!navigator.onLine || !match.emailVerified))return setError("Cloud recovery requires internet and a verified email. You can use security questions instead.");
+      if(method==="local" && match.recovery?.length!==3)return setError("This account needs three recovery questions.");
       setSelected(address);
       return;
     }
     const form=new FormData(event.currentTarget);
-    if(!passwordRules.every(([,test])=>test(password)))return setError("Meet all password requirements.");
-    if(password!==form.get("confirm"))return setError("The passwords must match.");
+    if(verified && !passwordRules.every(([,test])=>test(password)))return setError("Meet all password requirements.");
+    if(verified && password!==form.get("confirm"))return setError("The passwords must match.");
     setBusy(true);
     try {
-      const answers=await Promise.all(account.recovery.map((item,index)=>staffPasswordDigest(normalizeRecovery(form.get("answer-"+index)),account.salt)));
-      if(answers.some((digest,index)=>digest!==account.recovery[index].digest))return setError("One or more recovery answers do not match.");
+      if(!verified){
+        if(method!=="local")return;
+        const answers=await Promise.all(account.recovery.map((item,index)=>staffPasswordDigest(normalizeRecovery(form.get("answer-"+index)),account.salt)));
+        if(answers.some((digest,index)=>digest!==account.recovery[index].digest))return setError("One or more recovery answers do not match.");
+        setVerified(true);
+        return;
+      }
       await onReset(selected,password);
     } catch {setError("Password reset failed. Try again.");}
     finally {setBusy(false);}
   }
+  if(account && method==="cloud" && !verified)return <section className="spec-form spec-dialog-body">
+    <h2>Verify your email</h2>
+    <PreviewEmailCode email={selected} onVerified={()=>setVerified(true)}/>
+    <AdminButton onClick={()=>setSelected("")}>Change recovery method</AdminButton>
+    <AdminButton onClick={onCancel}>Back to sign-in</AdminButton>
+  </section>;
   return <form className="spec-form spec-dialog-body" onSubmit={submit}>
     <h2>Reset password</h2>
-    {!account ? <AdminField label="Gmail address" type="email" required value={email} onChange={event=>setEmail(event.target.value)}/> : <>
-      {account.recovery.map((item,index)=><AdminField key={item.question} label={item.question} name={"answer-"+index} maxLength={99} required/>)}
-      <AdminField label="New password" type="password" autoComplete="new-password" value={password} onChange={event=>setPassword(event.target.value)} required/>
+    {!account ? <>
+      <AdminField label="Gmail address" placeholder="name@gmail.com" type="email" required value={email} onChange={event=>setEmail(event.target.value)}/>
+      <AdminField label="Recovery method"><select value={method} onChange={event=>{setMethod(event.target.value);setError("");}}><option value="cloud">Cloud email code</option><option value="local">Local security questions</option></select></AdminField>
+    </> : !verified ? account.recovery.map((item,index)=><PasswordField key={item.question} label={item.question} name={"answer-"+index} maxLength={99} required/>) : <>
+      <PasswordField label="New password" autoComplete="new-password" value={password} onChange={event=>setPassword(event.target.value)} required/>
       <PasswordChecklist value={password}/>
-      <AdminField label="Confirm password" name="confirm" type="password" autoComplete="new-password" required/>
+      <PasswordField label="Confirm password" name="confirm" autoComplete="new-password" required/>
     </>}
     {error && <p className="assessment-error" role="alert">{error}</p>}
     <div className="admin-buttons"><AdminButton disabled={busy} onClick={onCancel}>Back to sign-in</AdminButton>
-      <AdminButton type="submit" tone="primary" disabled={busy}>{account ? "Reset password" : "Continue"}</AdminButton></div>
+      <AdminButton type="submit" tone="primary" disabled={busy}>{verified ? "Reset password" : "Continue"}</AdminButton></div>
   </form>;
 }
 function IssueForm({onClose,onSubmit}) {
@@ -223,7 +410,11 @@ function CreateClassForm({classes,onCancel,onCreate}) {
     const subject=values.subject.trim(), section=values.section.trim();
     if(!subject || !section || values.end<=values.start) return setError("Enter a subject and section, and set the end time after the start time.");
     if(classes.some(entry=>classLifecycle(entry)!=="Purged" && [entry[1],entry[2],entry[5].grade,entry[5].strand].join("|").toLowerCase()===[subject,section,values.grade,values.strand].join("|").toLowerCase())) return setError("This class already exists.");
-    onCreate([subject.split(/\s+/).slice(0,2).map(word=>word[0]).join("").toUpperCase(),subject,section,crypto.randomUUID(),0,{...values,createdAt:Date.now()}]);
+    const initials=subject.split(/\s+/).slice(0,4).map(word=>word[0]).join("").toUpperCase().replace(/[^A-Z0-9]/g,"") || "CLASS";
+    let code;
+    do { code=initials+"-"+crypto.randomUUID().slice(0,8).toUpperCase(); }
+    while(classes.some(entry=>entry[3]===code));
+    onCreate([initials,subject,section,code,0,{...values,createdAt:Date.now()}]);
   }}>
     <h2 id="admin-dialog-title">Create class</h2>
     <AdminField label="Grade level"><select name="grade">{schoolGrades.map(grade=><option key={grade}>{grade}</option>)}</select></AdminField>
@@ -245,7 +436,7 @@ function AccessCodeForm({classes,subject,onCancel,onGenerate,initialKind="pin"})
   return <form className="spec-form" onSubmit={event=>{
     event.preventDefault();
     const values=new FormData(event.currentTarget);
-    if(!validWindow(values.get("start"),values.get("end"))) return setError("End time must be after start time.");
+    if(!validWindow(values.get("start"),values.get("end"))) return setError("Start must be current or future, and end must follow it.");
     if(!onGenerate({subject:target,kind:values.get("kind"),start:scheduleTime(values.get("start")),end:scheduleTime(values.get("end"))})) setError("No code is available for this class and time window.");
   }}>
     <h2 id="admin-dialog-title">Generate access code</h2>
@@ -326,14 +517,18 @@ function AssessmentAttempt({assessment,onComplete}) {
   </section>;
 }
 
-function MaterialDownload({file}) {
+function MaterialViewer({file}) {
+  const [open,setOpen]=React.useState(false);
   const [url,setUrl]=React.useState("");
   React.useEffect(()=>{
     const next=URL.createObjectURL(file);
     setUrl(next);
     return ()=>URL.revokeObjectURL(next);
   },[file]);
-  return <a className="admin-button soft" href={url || undefined} download={file.name}>{file.name}</a>;
+  return <div className="spec-form">
+    <AdminButton tone="soft" aria-expanded={open} onClick={()=>setOpen(value=>!value)}>{open ? "Close" : "View"} {file.name}</AdminButton>
+    {open && url && <iframe className="student-material-viewer" title={file.name} src={url+"#toolbar=0"}/>}
+  </div>;
 }
 function StudentSchoolwork({catalog,memberships,assessments,materials,results,makeup,clock,onStart,showEmpty}) {
   const classes=memberships.filter(index=>["Active","Archived"].includes(classLifecycle(catalog[index],clock)));
@@ -343,7 +538,7 @@ function StudentSchoolwork({catalog,memberships,assessments,materials,results,ma
       <h3>{classTitle(catalog[index])}</h3>
       {materials.filter(item=>item.subject===index && item.visible && item.files?.length).map(item=><div className="spec-form" key={item.title}>
         <strong>{item.title}</strong>{item.description && <p>{item.description}</p>}
-        {item.files.map((file,i)=><MaterialDownload key={i} file={file}/>)}
+        {item.files.map((file,i)=><MaterialViewer key={i} file={file}/>)}
       </div>)}
       {assessments.filter(item=>item.subject===index && item.state==="Published").map(item=>{
         const closing=Math.max(scheduleTime(item.end),makeup[index] || 0);
@@ -359,28 +554,25 @@ function StudentSchoolwork({catalog,memberships,assessments,materials,results,ma
   </section>;
 }
 
-function ActivityLog({logs,catalog,accounts,reports,clock}) {
+function ActivityLog({logs}) {
   const [filter,setFilter]=React.useState({search:"",role:"",environment:"",from:"",to:""});
   const update=(field,value)=>setFilter(previous=>({...previous,[field]:value}));
   const visible=logs.filter(item=>(!filter.role || item.role===filter.role) && (!filter.environment || item.environment===filter.environment) &&
     (!filter.from || item.time>=scheduleTime(filter.from+"T00:00")) && (!filter.to || item.time<scheduleTime(filter.to+"T00:00")+dayMs) &&
     [item.name,item.action,item.detail].join(" ").toLowerCase().includes(filter.search.trim().toLowerCase()));
-  return <AdminCard>
-    <h2>System activity</h2>
-    <AdminStats values={[
-      ["Active users",Object.values(accounts).filter(account=>!account.suspended&&!account.deletedAt&&!account.purged).length],
-      ["Active classes",catalog.filter(entry=>classLifecycle(entry,clock)==="Active").length],
-      ["Open issue reports",reports.filter(item=>item.kind!=="Feedback"&&item.status!=="Resolved").length],
-      ["Archived classes",catalog.filter(entry=>classLifecycle(entry,clock)==="Archived").length]
-    ]}/>
+  return <AdminCard className="superadmin-activity">
+    <div className="superadmin-section-heading">
+      <h2>Activity log</h2>
+      <span className="admin-pill" role="status">{visible.length} {visible.length===1 ? "event" : "events"}</span>
+    </div>
     <div className="spec-filter">
-      <AdminField label="Search by user or action" value={filter.search} onChange={event=>update("search",event.target.value)}/>
+      <AdminField label="Search activity" type="search" placeholder="Name, action, or target" value={filter.search} onChange={event=>update("search",event.target.value)}/>
       <AdminField label="Role"><select value={filter.role} onChange={event=>update("role",event.target.value)}><option value="">All</option>{["Student","Admin","Superadmin","System"].map(role=><option key={role}>{role}</option>)}</select></AdminField>
-      <AdminField label="Environment"><select value={filter.environment} onChange={event=>update("environment",event.target.value)}><option value="">All</option><option>Local preview</option><option>Cloud</option></select></AdminField>
+      <AdminField label="Environment"><select value={filter.environment} onChange={event=>update("environment",event.target.value)}><option value="">All</option><option>Local Edge (PAEZ-HUB-01)</option><option>Cloud Portal</option></select></AdminField>
       <AdminField label="From date" type="date" value={filter.from} onChange={event=>update("from",event.target.value)}/>
       <AdminField label="To date" type="date" value={filter.to} onChange={event=>update("to",event.target.value)}/>
     </div>
-    <SpecTable headers={["Timestamp (PHT)","User and role","Action","Environment"]} rows={visible.map(item=>[item.id,timestamp(item.time),item.name+" · "+item.role,item.action+(item.detail ? " · "+item.detail : ""),item.environment])} empty="No activity matches these filters."/>
+    <SpecTable headers={["Timestamp (PHT)","User and role","Action","Environment"]} rows={visible.map(item=>[item.id,timestamp(item.time),<>{item.name} <span className="admin-pill">{item.role}</span></>,item.action+(item.detail ? " · "+item.detail : ""),item.environment])} empty="No activity matches these filters."/>
   </AdminCard>;
 }
 
@@ -429,7 +621,7 @@ function PeopleDirectory({accounts,setAccounts,actor,verifyActor,log,clock,catal
   const entries=Object.entries(accounts).filter(([,item])=>!item.purged && (!item.deletedAt || clock-item.deletedAt<30*dayMs));
   const visible=entries.filter(([email,item])=>filter==="Deleted" ? Boolean(item.deletedAt) :
     !item.deletedAt && (filter==="All users" || (filter==="Staff" && item.role!=="Student") || (filter==="Suspended" && item.suspended) ||
-      (filter==="Students" && item.role==="Student" && [item.name,email,item.lrn].join(" ").toLowerCase().includes(query) &&
+      (filter==="Students" && item.role==="Student" && [item.name,email].join(" ").toLowerCase().includes(query) &&
         (!hasClassFilters || memberships[email]?.some(index=>matchingClasses.has(index))))));
   function select(email,action) {
     setError("");
@@ -452,14 +644,13 @@ function PeopleDirectory({accounts,setAccounts,actor,verifyActor,log,clock,catal
     setAccounts(items=>{
       const current=items[email];
       if(!current)return items;
-      const next=action==="Purge immediately" ? {purged:true} :
-        action==="Delete account" ? {...current,deletedAt:Date.now()} :
+      const next=action==="Delete account" ? {...current,deletedAt:Date.now()} :
         action==="Restore account" ? {...current,deletedAt:null} :
         action==="Demote access" ? {...current,role:current.role==="Superadmin" ? "Admin" : "Student"} :
         {...current,suspended:action==="Suspend account"};
       return {...items,[email]:next};
     });
-    log(action,account.name);
+    log(action,action==="Demote access" ? account.name+" from "+account.role+" to "+(account.role==="Superadmin" ? "Admin" : "Student") : account.name);
     setPending(null);
   }
   return <AdminCard>
@@ -467,7 +658,7 @@ function PeopleDirectory({accounts,setAccounts,actor,verifyActor,log,clock,catal
     <SpecTabs tabs={tabs} active={filter} onChange={value=>{setFilter(value);setPending(null);}}/>
     {filter==="Students" && <div className="spec-form">
       <div className="spec-filter">
-        <AdminField label="Search students" type="search" placeholder="Name, email, or LRN" value={studentSearch} onChange={event=>setStudentSearch(event.target.value)}/>
+        <AdminField label="Search students" type="search" placeholder="Name or email" value={studentSearch} onChange={event=>setStudentSearch(event.target.value)}/>
         {studentClassFilters.map(([key,label,read],index)=>{
           const previous=studentClassFilters.slice(0,index);
           const options=directoryClasses.filter(({entry})=>previous.every(([parent,,readParent])=>!classFilters[parent] || readParent(entry)===classFilters[parent])).map(({entry})=>read(entry));
@@ -486,16 +677,15 @@ function PeopleDirectory({accounts,setAccounts,actor,verifyActor,log,clock,catal
     </div>}
     <SpecDialog open={Boolean(pending)} onClose={()=>!busy && setPending(null)} title={pending?.action} busy={busy}>
       {pending && <form onSubmit={apply}><div className="superadmin-modal-card"><p>{accounts[pending.email]?.name}</p>
-      {pending.action==="Demote access" && <AdminField label="Re-enter your password" name="password" type="password" required/>}
+      {pending.action==="Demote access" && <PasswordField label="Re-enter your password" name="password" required/>}
       {pending.action==="Delete account" && <p>The account can be restored for 30 days.</p>}
-      {pending.action==="Purge immediately" && <p>This permanently removes the account from the preview.</p>}
       {error && <p className="assessment-error" role="alert">{error}</p>}</div>
       <div className="admin-buttons"><AdminButton disabled={busy} type="submit" tone="primary">Confirm</AdminButton><AdminButton disabled={busy} onClick={()=>setPending(null)}>Cancel</AdminButton></div>
       </form>}
     </SpecDialog>
-    <SpecTable headers={["Full name","ID / LRN","Email","Role","Status","Actions"]} rows={visible.map(([email,item])=>{
-      const actions=item.deletedAt ? ["Restore account","Purge immediately"] : item.role!=="Student" ? ["Demote access"] : [item.suspended?"Resume account":"Suspend account","Delete account"];
-      return [email,item.name,item.lrn || "—",email,item.role,item.deletedAt ? "Deleted" : item.suspended ? "Suspended" : "Active",
+    <SpecTable headers={["Full name","Email","Role","Status","Actions"]} rows={visible.map(([email,item])=>{
+      const actions=item.deletedAt ? ["Restore account"] : item.role!=="Student" ? ["Demote access"] : [item.suspended?"Resume account":"Suspend account","Delete account"];
+      return [email,item.name,email,item.role,item.deletedAt ? "Deleted" : item.suspended ? "Suspended" : "Active",
         email===actor ? "Current account" : <SuperadminActions label={"Actions for "+item.name} actions={actions} onSelect={action=>select(email,action)}/>];
     })} empty={filter==="Students" ? "No students match the selected filters." : "No accounts in this view."}/>
   </AdminCard>;
@@ -505,16 +695,7 @@ function csvCell(value) {
   const text=String(value);
   return '"'+(/^[\s]*[=+@-]/.test(text) ? "'" : "")+text.replaceAll('"','""')+'"';
 }
-function downloadClassRecords(entry,format,records,accounts) {
-  const rows=[["Class","Learner","LRN","Assessment","Score","Total"],...records.map(({student,title,result})=>[
-    classTitle(entry),accounts[student]?.name || "Demo student",accounts[student]?.lrn || "",title,result.score,result.total
-  ])];
-  const url=URL.createObjectURL(new Blob([rows.map(row=>row.map(csvCell).join(",")).join("\r\n")],{type:"text/csv;charset=utf-8"}));
-  const anchor=document.createElement("a");
-  anchor.href=url; anchor.download=format+"-preview-"+entry[3]+".csv"; anchor.click();
-  setTimeout(()=>URL.revokeObjectURL(url),1000);
-}
-function ClassArchive({catalog,setCatalog,clock,log,results={},assessments=[],accounts={}}) {
+function ClassArchive({catalog,setCatalog,clock,log}) {
   const [view,setView]=React.useState("Active");
   const [pending,setPending]=React.useState(null);
   const visible=catalog.filter(entry=>classLifecycle(entry,clock)===view);
@@ -540,32 +721,28 @@ function ClassArchive({catalog,setCatalog,clock,log,results={},assessments=[],ac
       const details=entry[5];
       const timing=view==="Active" ? "Auto-archives in "+Math.ceil((details.createdAt+180*dayMs-clock)/dayMs)+" days" :
         view==="Deleted" ? "Purges in "+Math.ceil((details.deletedAt+30*dayMs-clock)/dayMs)+" days" : "Read-only";
-      const exportRecords=format=>{
-        const classIndex=catalog.indexOf(entry);
-        const records=Object.entries(results).flatMap(([student,submissions])=>assessments.filter(item=>item.subject===classIndex&&submissions[item.id]).map(item=>({student,title:item.title,result:submissions[item.id]})));
-        downloadClassRecords(entry,format,records,accounts);
-      };
-      const actions=view==="Active" ? ["Archive class","Delete class"] : ["Restore to active","Export SF5 preview CSV","Export SF10 preview CSV"];
+      const actions=view==="Active" ? ["Archive class","Delete class"] : view==="Archived" ? ["Restore to active","Delete class"] : ["Restore to active"];
       return [entry[3],classTitle(entry),details.grade+" · "+details.strand,details.faculty || "Faculty",view,timing,
-        <SuperadminActions label={"Actions for "+classTitle(entry)} actions={actions} onSelect={action=>{
-          if(action.startsWith("Export "))exportRecords(action.split(" ")[1]);
-          else setPending({entry,action});
-        }}/>];
+        <SuperadminActions label={"Actions for "+classTitle(entry)} actions={actions} onSelect={action=>setPending({entry,action})}/>];
     })}/>
   </AdminCard>;
 }
 
-function InfrastructureSettings({kind,sync,backup,onBackup}) {
-  const cloud=kind==="Cloud & Storage";
+function InfrastructureSettings({sync,materials,backup,onBackup}) {
+  const bytes=materials.reduce((total,item)=>total+(item.files || []).reduce((sum,file)=>sum+file.size,0),0)+(sync.storage?.recordsBytes ?? 0);
+  const mb=(Number.isFinite(bytes) ? bytes : 0)/1000000;
   return <>
     <div className="admin-grid">
-      <AdminCard><h2>Storage monitor</h2><p>{cloud ? "Cloud vault" : "Local Mini PC"} · Preview snapshot</p>
-        <label>Capacity used <progress max="100" value={cloud ? 58 : 32}/></label><p>{cloud ? "2.90 GB of 5.00 GB" : "40.96 GB of 128 GB"}</p><p>Live storage update unavailable in preview.</p></AdminCard>
-      <AdminCard><div className="superadmin-section-heading"><h2>Backup and sync</h2><SuperadminActions label="Actions for backup and sync" actions={["Run preview backup"]} onSelect={onBackup}/></div><p>{backup ? "Preview backup recorded" : "No backup recorded in this preview"}</p>
-        {backup && <p>{timestamp(backup.time)} PHT · {backup.count} records queued for sync</p>}
-        <p>{sync.pending} pending records</p></AdminCard>
+      <AdminCard><h2>Storage monitor</h2>
+        <p>Cloud Vault preview: {mb.toFixed(2)} MB / 5,000 MB</p>
+        <progress aria-label="Cloud Vault storage used" max="5000" value={mb}/>
+        <p>PAEZ-HUB-01 SSD: {sync.storage?.freeGB ? sync.storage.freeGB+" GB free as of "+timestamp(sync.lastSyncedAt) : "Waiting for an SSD storage snapshot"}</p>
+      </AdminCard>
+      <AdminCard><div className="superadmin-section-heading"><h2>Backups</h2><SuperadminActions label="Backup actions" actions={["Run preview backup"]} onSelect={onBackup}/></div>
+        {backup ? <p>Success · {timestamp(backup.time)} PHT · {backup.count} records</p> : <p>Pending first backup</p>}
+      </AdminCard>
     </div>
-    <AdminCard><h2>System diagnostics</h2><p>Under evaluation</p><ul><li>Web server and database health</li><li>Local router and captive portal</li><li>Cloud API latency</li></ul></AdminCard>
+    <AdminCard><h2>System diagnostics</h2><p>Under evaluation</p><ul><li>Apache, MySQL, and Redis health</li><li>Local dnsmasq router check</li><li>Cloud API latency</li></ul></AdminCard>
   </>;
 }
 function SupportDesk({reports,setReports,log}) {

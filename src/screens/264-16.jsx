@@ -8,6 +8,7 @@ export default function LoginPagePolished() {
   const {role, openStaffAccess, signIn, openStaffInvite, openStaffWorkspace} = React.useContext(State);
   const [errors, setErrors] = React.useState({});
   const [busy, setBusy] = React.useState(false);
+  const [showPassword,setShowPassword] = React.useState(false);
   const isStudent = role === "Student";
 
   async function submit(event) {
@@ -119,10 +120,11 @@ export default function LoginPagePolished() {
                     <div className="screen-264-16-icon" data-node-id="264:65" data-name="Icon">
                       <img alt="" className="screen-264-16-img" src={imgIcon1} />
                     </div>
-                    <div className="screen-264-16-password-input field-frame" data-node-id="264:68">
-                      <input className="field-control" id="sign-in-password" name="password" type="password" autoComplete="current-password" required
+                    <div className="screen-264-16-password-input field-frame spec-password" data-node-id="264:68">
+                      <input className="field-control" id="sign-in-password" name="password" type={showPassword ? "text" : "password"} autoComplete="current-password" required
                         placeholder="Enter your password" aria-invalid={Boolean(errors.password)}
                         aria-describedby={errors.password ? "sign-in-password-error" : undefined} onChange={clearError}/>
+                      <button type="button" aria-pressed={showPassword} aria-label={showPassword ? "Hide password" : "Show password"} onClick={()=>setShowPassword(value=>!value)}><PasswordEye visible={showPassword}/></button>
                     </div>
                     <div className="screen-264-16-div-8" />
                   </div>
