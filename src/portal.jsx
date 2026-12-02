@@ -287,7 +287,7 @@ function StaffInviteSetup({invitations,onAccept,onBack}) {
         autoCapitalize="characters" spellCheck={false} required/></label>
       {error && <p className="staff-invite-error" role="alert">{error}</p>}
       <button className="staff-invite-primary" type="submit">Continue</button>
-      <button className="access-role-switch" type="button" onClick={onBack}>Back to sign-in</button>
+      <button className="access-role-switch return-link" type="button" onClick={onBack}>Back to sign-in</button>
     </form>
   </section>;
 }

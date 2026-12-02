@@ -363,7 +363,7 @@ function AccountRecovery({accounts,role,onReset,onCancel}) {
     <h2>Verify your email</h2>
     <PreviewEmailCode email={selected} onVerified={()=>setVerified(true)}/>
     <AdminButton onClick={()=>setSelected("")}>Change recovery method</AdminButton>
-    <AdminButton onClick={onCancel}>Back to sign-in</AdminButton>
+    <AdminButton tone="admin-back" onClick={onCancel}>Back to sign-in</AdminButton>
   </section>;
   return <form className="spec-form spec-dialog-body" onSubmit={submit}>
     <h2>Reset password</h2>
@@ -376,7 +376,7 @@ function AccountRecovery({accounts,role,onReset,onCancel}) {
       <PasswordField label="Confirm password" name="confirm" autoComplete="new-password" required/>
     </>}
     {error && <p className="assessment-error" role="alert">{error}</p>}
-    <div className="admin-buttons"><AdminButton disabled={busy} onClick={onCancel}>Back to sign-in</AdminButton>
+    <div className="admin-buttons"><AdminButton tone="admin-back" disabled={busy} onClick={onCancel}>Back to sign-in</AdminButton>
       <AdminButton type="submit" tone="primary" disabled={busy}>{verified ? "Reset password" : "Continue"}</AdminButton></div>
   </form>;
 }

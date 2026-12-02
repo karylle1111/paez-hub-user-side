@@ -8017,7 +8017,7 @@ html:has(.portal-screen :is([data-name="Navigation"], [data-name="Bottom navigat
 .staff-picker button:focus-visible { outline: 2px solid #16846c; outline-offset: 2px; }
 .access-role-switch:hover { text-decoration: underline; }
 
-.admin-shell {
+:root {
   --admin-green: #125444;
   --admin-deep: #06302b;
   --admin-mint: #e2f0e9;
@@ -8028,6 +8028,8 @@ html:has(.portal-screen :is([data-name="Navigation"], [data-name="Bottom navigat
   --admin-gradient: linear-gradient(133deg, #d7ece0 8%, #f0f6ef 47%, #f8f6f2 89%);
   --admin-banner: linear-gradient(166deg,#17876d 0%,#0c5445 29%,#0b453a 70%,#06302b 100%);
   --admin-hero: linear-gradient(166deg,#06302b 0%,#095544 77%,#17876d 100%);
+}
+.admin-shell {
   min-height: 100dvh;
   padding: 32px 32px 32px 144px;
   background: var(--admin-gradient);
@@ -8112,6 +8114,21 @@ html:has(.portal-screen :is([data-name="Navigation"], [data-name="Bottom navigat
 .admin-buttons, .admin-tabs, .admin-class-tabs, .admin-toolbar, .admin-row-actions { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .admin-toolbar { justify-content: space-between; }
 .admin-back { justify-self: start; }
+
+/* Return navigation shares one alignment across grid and flex layouts. */
+:is(.portal-screen, .portal-dialog, .admin-main, .admin-dialog, .staff-setup)
+  :is([data-name*="Back to" i], [data-name="Return navigation"], .admin-button.admin-back, .return-link) {
+  display: inline-flex;
+  align-items: center;
+  align-self: start;
+  justify-self: start;
+  justify-content: flex-start;
+  width: fit-content;
+  max-width: 100%;
+  min-height: 44px;
+  padding-inline: 12px;
+  text-align: start;
+}
 .admin-quick > div { display: flex; gap: 12px; }
 .admin-quick .admin-button { min-height: 48px; min-width: 0; flex: 0 1 auto; border: 1px solid #e8e2e1; color: #261f21; }
 .admin-quick .admin-button span { display: grid; place-items: center; flex: none; width: 28px; height: 28px; border-radius: 50%; background: var(--admin-green); }
@@ -8220,6 +8237,13 @@ html:has(.portal-screen :is([data-name="Navigation"], [data-name="Bottom navigat
 .spec-terms-copy p { margin-bottom: 10px; }
 .spec-terms, .spec-utility { width: min(680px, calc(100% - 24px)); max-height: calc(100dvh - 32px); overflow-y: auto; }
 .spec-dialog-body { padding: 16px; width: 100%; min-width: 0; }
+.portal-dialog:has(.spec-dialog-body) {
+  --admin-green: #125444;
+  --admin-soft: #eaf3f1;
+  --admin-danger: #9c1833;
+  color: #173e34;
+}
+.spec-dialog-body > .admin-buttons { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 .spec-form .admin-button { min-height: 44px; }
 .student-class-work { --admin-green: #125444; --admin-soft: #eaf3f1; width: 100%; color: #123e36; font-size: 13px; }
 .student-class-work-card { padding: 12px; border: 1px solid #dce8e1; border-radius: 12px; background: #f7faf8; }

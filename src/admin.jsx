@@ -27,18 +27,6 @@ const adminIcon = {
   Notifications:"bell","Generate Access Code":"key","Upload Material":"plus","New Assessment":"assessment",
 };
 const adminClassTabs = ["Students","Modules","Assessments"];
-const adminAttendanceStates = [["Present","present"],["Late","late"],["Absent","absent"]];
-const adminInitialAttendance = ["Present","Present","Late","Present","Present","Absent","Present","Late"];
-
-function adminAttendanceTotals(attendance) {
-  const rosterTotal = adminClasses[0][4];
-  return adminAttendanceStates.map(([label,tone])=>[
-    label,
-    attendance.filter(value=>value===label).length + (label==="Present" ? rosterTotal-attendance.length : 0),
-    tone,
-  ]);
-}
-
 function AdminIcon({name}) {
   return <img alt="" className="admin-icon" src={"/assets/paez-"+adminIcon[name]+".svg"}/>;
 }
@@ -239,8 +227,7 @@ function AdminPortal({sync,onSyncPending,onRequestLogout,catalog,setCatalog,asse
     case "Home":
       content=<>
         <AdminCard className="admin-hero"><div><AdminLabel>Active Session</AdminLabel><h2>Pre-Calculus</h2><p><span>Section: STEM-A</span><span>Schedule: 10:00 AM - 11:30 AM</span></p></div></AdminCard>
-        <div className="admin-home-columns">
-          <div className="admin-stack">
+        <div className="admin-stack">
           <AdminCard className="admin-quick"><AdminLabel>Quick actions</AdminLabel><div>
             {quickActions.map(([name,action])=><AdminButton key={name} onClick={action}><span><AdminIcon name={name}/></span>{name}</AdminButton>)}
           </div></AdminCard>
@@ -249,12 +236,6 @@ function AdminPortal({sync,onSyncPending,onRequestLogout,catalog,setCatalog,asse
             <div className="admin-buttons">
             <AdminButton onClick={()=>go("Exam Monitor")}>Monitor students</AdminButton>{closeExam}
           </div></AdminCard>
-          </div>
-          <div className="admin-desktop-only"><AdminCard>
-            <AdminLabel>Today's attendance</AdminLabel>
-            <h2>Pre-Calculus · STEM-A</h2>
-            <AdminStats values={adminAttendanceTotals(adminInitialAttendance)}/>
-          </AdminCard></div>
         </div>
       </>;
       break;
