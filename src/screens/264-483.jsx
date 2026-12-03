@@ -87,76 +87,6 @@ export default function SpecificClassPagePolished() {
           </div>
           <div className="screen-264-483-dashboard-margin" data-node-id="264:519" data-name="Dashboard:margin">
             <div className="screen-264-483-dashboard-2" data-node-id="264:520" data-name="Dashboard">
-              <div className="screen-264-483-module" data-node-id="264:521" data-name="module">
-                <div className="screen-264-483-title" data-node-id="264:522" data-name="title">
-                  <div className="screen-264-483-header-n-caption" data-node-id="264:523" data-name="header n caption">
-                    <div className="screen-264-483-caption" data-node-id="264:524" data-name="caption">
-                      <ul className="screen-264-483-ul" data-node-id="264:525">
-                        <li className="screen-264-483-li">
-                          <span className="screen-264-483-span">CLASS WORK</span>
-                        </li>
-                      </ul>
-                    </div>
-                    <div className="screen-264-483-header-1-2" data-node-id="264:526" data-name="header 1">
-                      <p className="screen-264-483-p-9" data-node-id="264:527">
-                        Tasks
-                      </p>
-                    </div>
-                  </div>
-                </div>
-                <div className="screen-264-483-list" data-node-id="264:528" data-name="list">
-                  <div className="screen-264-483-container-5" data-node-id="264:529" data-name="Container">
-                    <a className="screen-264-483-button" data-node-id="264:530" data-name="Button">
-                      <div className="screen-264-483-text" data-node-id="264:531" data-name="Text">
-                        <div aria-hidden className="screen-264-483-div-13" />
-                        <p className="screen-264-483-p-10" data-node-id="264:532">
-                          01
-                        </p>
-                        <div className="screen-264-483-div-14" />
-                      </div>
-                      <div className="screen-264-483-text-2" data-node-id="264:533" data-name="Text">
-                        <div className="screen-264-483-bold-text" data-node-id="264:534" data-name="Bold Text">
-                          <p className="screen-264-483-p-11" data-node-id="264:535">
-                            Network Topology Worksheet
-                          </p>
-                        </div>
-                        <div className="screen-264-483-small" data-node-id="264:536" data-name="Small">
-                          <p className="screen-264-483-p-12" data-node-id="264:537">
-                            Due Today · Activity #1
-                          </p>
-                        </div>
-                      </div>
-                      <div className="screen-264-483-icon" data-node-id="264:538" data-name="Icon">
-                        <img alt="" className="screen-264-483-img-2" src={imgIcon} />
-                      </div>
-                    </a>
-                    <a className="screen-264-483-button-2" data-node-id="264:540" data-name="Button">
-                      <div className="screen-264-483-text" data-node-id="264:541" data-name="Text">
-                        <div aria-hidden className="screen-264-483-div-13" />
-                        <p className="screen-264-483-p-10" data-node-id="264:542">
-                          02
-                        </p>
-                        <div className="screen-264-483-div-14" />
-                      </div>
-                      <div className="screen-264-483-text-2" data-node-id="264:543" data-name="Text">
-                        <div className="screen-264-483-bold-text" data-node-id="264:544" data-name="Bold Text">
-                          <p className="screen-264-483-p-11" data-node-id="264:545">
-                            OSI Model Worksheet
-                          </p>
-                        </div>
-                        <div className="screen-264-483-small" data-node-id="264:546" data-name="Small">
-                          <p className="screen-264-483-p-12" data-node-id="264:547">
-                            Due Today · Activity #2
-                          </p>
-                        </div>
-                      </div>
-                      <div className="screen-264-483-icon" data-node-id="264:548" data-name="Icon">
-                        <img alt="" className="screen-264-483-img-2" src={imgIcon} />
-                      </div>
-                    </a>
-                  </div>
-                </div>
-              </div>
               <div className="screen-264-483-module-2" data-node-id="264:550" data-name="module">
                 <div className="screen-264-483-title" data-node-id="264:551" data-name="title">
                   <div className="screen-264-483-header-n-caption" data-node-id="264:552" data-name="header n caption">
@@ -169,7 +99,7 @@ export default function SpecificClassPagePolished() {
                     </div>
                     <div className="screen-264-483-header-1-2" data-node-id="264:555" data-name="header 1">
                       <p className="screen-264-483-p-9" data-node-id="264:556">
-                        Exams
+                        Assessments
                       </p>
                     </div>
                   </div>

@@ -17,6 +17,34 @@ const passwordRules = [
   ["A special character", value=>/[^a-zA-Z0-9\s]/.test(value)]
 ];
 const gmailPattern = /^[a-z0-9._%+\-]+@gmail\.com$/i;
+const adminEmailPattern = /^[a-z0-9._%+\-]+@(?:deped\.gov\.ph|gmail\.com)$/i;
+const acceptsEmail = (role,email)=>(role==="Admin" ? adminEmailPattern : gmailPattern).test(email);
+const emailDomainMessage = role=>role==="Admin" ? "Enter an address ending in @deped.gov.ph or @gmail.com." : "Enter an address ending in @gmail.com.";
+const emailLabel = role=>role==="Admin" ? "Email address" : "Gmail address";
+const acceptsAccountEmail = (role,email,account)=>acceptsEmail(role,email) || (account?.role===role && adminEmailPattern.test(email));
+const emptyCopy = {
+  enrolled:["No classes enrolled yet","Enter a class join code from your teacher to get started."],
+  current:["No active class session","Check your enrolled classes or enter a 4-digit session PIN when class begins."],
+  tasks:["No assessments available right now","You are all caught up. Enjoy your break and check back when your teacher posts a new task."],
+  reading:["No study modules uploaded yet","Learning materials and PDF handouts for this class will appear here once posted."],
+  results:["No assessment results yet","Your submitted quiz and exam scores will appear here once completed."],
+  archived:["No archived classes","Completed classes from previous semesters will be stored here automatically."],
+  active:["No active classroom session","Generate a 4-digit access code or launch an assessment to start a live session."],
+  classes:["No classes created yet","Click \"Create class\" - to set up a subject section and generate a join code for your students."],
+  modules:["No learning modules uploaded","Upload PDF handouts or reviewers so students can view them offline during class."],
+  assessments:["No assessments created yet","Create a quiz or examination to begin scheduling classroom or remote assessments."],
+  roster:["No students enrolled yet","Share your class join code with your students so they can appear in this roster."],
+  records:["No student records to display","Select a class and assessment above, or wait for students to submit their work."],
+  audit:["No activity logs recorded","System actions from the Local Edge Hub and Cloud Portal will appear here automatically."],
+  sync:["All records are up to date","There are currently no pending or failed records waiting to sync."],
+  people:["No accounts in this view","Suspended accounts or users placed in the 30-day recovery archive will appear here."],
+  lifecycle:["No archived or deleted classes","Classes older than 180 days or moved to the 30-day recovery bin will appear here."],
+  support:["No submissions in this view","Bug reports and usability feedback submitted by students and faculty will appear here."]
+};
+function EmptyState({kind}) {
+  const [title,description]=emptyCopy[kind];
+  return <div className="portal-empty"><h3>{title}</h3><p>{description}</p></div>;
+}
 const personNamePattern = /^[A-Za-zÑñ][A-Za-zÑñ -]{0,98}$/;
 const recoveryPattern = /^[A-Za-zÑñ][A-Za-zÑñ ]{0,98}$/;
 const normalizeRecovery = value=>value.trim().toLowerCase();
@@ -30,14 +58,27 @@ const manilaDateTime = ()=>new Date(Date.now()+8*3600000).toISOString().slice(0,
 const todayInManila = ()=>manilaDateTime().slice(0,10);
 const validWindow = (start,end)=>scheduleTime(start)>=scheduleTime(manilaDateTime()) && scheduleTime(end)>scheduleTime(start);
 function classLifecycle(entry,now=Date.now()) {
+  if(!entry)return "Unavailable";
   const details=entry[5];
   if(details.purged)return "Purged";
   if(details.deletedAt) return now-details.deletedAt>=30*dayMs ? "Purged" : "Deleted";
   if(details.archivedAt || now-details.createdAt>=180*dayMs) return "Archived";
   return "Active";
 }
-function ClassTarget({classes,value,onChange}) {
-  const rows=classes.map((entry,index)=>({index,grade:entry[5].grade,strand:entry[5].strand,subject:entry[1],section:entry[2],eligible:classLifecycle(entry)==="Active"})).filter(row=>row.eligible);
+function MultiClassTarget({classes,values,onChange}) {
+  return <div className="spec-form">
+    {values.map((value,index)=><fieldset className="spec-form class-destination" key={index}>
+      <legend>{index===0 ? "Class" : "Additional class "+index}</legend>
+      <ClassTarget classes={classes} value={value} exclude={values.filter((_,i)=>i!==index)} onChange={next=>onChange(values.map((item,i)=>i===index ? next : item))}/>
+      {index>0 && <AdminButton tone="plain" onClick={()=>onChange(values.filter((_,i)=>i!==index))}>Remove section</AdminButton>}
+    </fieldset>)}
+    <AdminButton tone="plain" disabled={values.some(value=>value==null) || classes.filter(entry=>classLifecycle(entry)==="Active").length<=values.length}
+      onClick={()=>onChange([...values,null])}>+ Select other section</AdminButton>
+  </div>;
+}
+function ClassTarget({classes,value,onChange,exclude=[]}) {
+  const rows=classes.flatMap((entry,index)=>classLifecycle(entry)==="Active" && !exclude.includes(index) ?
+    [{index,grade:entry[5].grade,strand:entry[5].strand,subject:entry[1],section:entry[2]}] : []);
   const selected=rows.find(row=>row.index===value);
   const fields=["grade","strand","subject","section"];
   return <div className="assessment-question-fields">{fields.map((field,index)=>{
@@ -49,7 +90,8 @@ function ClassTarget({classes,value,onChange}) {
         if(match)onChange(match.index);
       }}>
         <option value="" disabled>Select {field}</option>
-        {[...new Set(options.map(row=>row[field]))].map(option=><option key={option}>{option}</option>)}
+        {(field==="grade" ? schoolGrades : field==="strand" ? schoolStrands : [...new Set(options.map(row=>row[field]))])
+          .map(option=><option key={option} disabled={!options.some(row=>row[field]===option)}>{option}</option>)}
       </select>
     </AdminField>;
   })}</div>;
@@ -103,10 +145,10 @@ const signupNotice = [
   [false, "Attempt to inspect, alter, inject, or tamper with local browser storage, network packets, database records, or automated grading scripts."],
   [false, "Submit plagiarized work or impersonate another learner during offline or online assessments."],
   [false, "Any detected tab-switching anomalies, unauthorized access attempts, or integrity violations are automatically logged by the system and reported to your supervising Teacher (Admin) and School IT (Superadmin) for appropriate academic and disciplinary action under school policies."],
-  [true, "4. Intellectual Property and View-Only Learning Materials"],
+  [true, "4. Intellectual Property and Learning Materials"],
   [false, "All study modules, PDF handouts, review materials, quiz questions, and system interfaces hosted on PAEZ Hub are the intellectual property of Timoteo Paez Integrated High School, its faculty authors, and the PAEZ Hub development team."],
-  [false, "Learning modules are provided strictly for view-only personal study within the PAEZ Hub Progressive Web App (PWA)."],
-  [false, "Unauthorized downloading, screen-recording, printing, selling, or uploading of school modules and test items to external websites or group chats is strictly prohibited."],
+  [false, "Learning modules may be read in PAEZ Hub or downloaded for personal study."],
+  [false, "Unauthorized distribution of learning materials and assessment items, including uploading them to external websites or group chats, is prohibited."],
   [true, "5. Data Privacy Notice (Republic Act No. 10173 Compliance)"],
   [false, "PAEZ Hub respects and protects your personal information in compliance with Republic Act No. 10173 (Data Privacy Act of 2012) and National Privacy Commission (NPC) guidelines for educational institutions:"],
   [false, "Data Collected: The system collects only essential educational data under the principles of transparency, legitimate purpose, and proportionality—specifically your Full Name, Username/Email, Role, Grade Level, Strand, Section, optional Learner Reference Number (when required by your teacher), assessment responses, quiz scores, and basic security audit logs."],
@@ -140,7 +182,7 @@ function SignupForm({className,onBack,onCreate,invite}) {
     sex:fields.sex ? "" : "Choose your gender.",
     birthdate:fields.birthdate && fields.birthdate<=todayInManila() ? "" : "Enter a birthdate through today.",
     confirm:fields.confirm && fields.confirm===fields.password ? "" : "The passwords must match.",
-    email:gmailPattern.test(fields.email.trim()) ? "" : "Enter an address ending in @gmail.com.",
+    email:acceptsEmail(invite?.role,fields.email.trim()) ? "" : emailDomainMessage(invite?.role),
     password:passwordRules.every(([,pass])=>pass(fields.password)) ? "" : "Meet all password requirements."
   };
   const ready=reviewed && !Object.values(errors).some(Boolean) && recovery.every(item=>item.question && recoveryPattern.test(item.answer.trim()));
@@ -172,9 +214,9 @@ function SignupForm({className,onBack,onCreate,invite}) {
     finally { setBusy(false); }
   }
   return <div className={className+" signup-spec"} data-name="SignupForm">
-    <AdminButton tone="admin-back" onClick={onBack}>‹ Back to sign-in</AdminButton>
+    <AdminButton tone={invite ? "return-link" : "admin-back"} onClick={onBack}>‹ Back to sign-in</AdminButton>
     <h1>{invite ? "Set up your "+invite.role+" account" : "Create your account"}</h1>
-    <form className="spec-form" onSubmit={submit} noValidate>
+    <form className="spec-form" aria-busy={busy} onSubmit={submit} noValidate>
       <fieldset className="spec-form"><legend>{invite ? "Staff identity" : "Student identity"}</legend>
         {field("first","First name",{maxLength:99,autoComplete:"given-name",placeholder:"e.g. Maria"})}
         {field("middle","Middle initial (optional)",{maxLength:2,placeholder:"e.g. A"})}
@@ -183,7 +225,7 @@ function SignupForm({className,onBack,onCreate,invite}) {
         <AdminField label="Gender"><select value={fields.sex} onChange={event=>setFields(previous=>({...previous,sex:event.target.value}))}><option value="">Select gender</option><option>Male</option><option>Female</option></select></AdminField>
         {submitTried && errors.sex && <small className="assessment-error">{errors.sex}</small>}
         {field("birthdate","Date of birth",{type:"date",max:todayInManila(),autoComplete:"bday"})}
-        {field("email","Gmail address",{type:"email",autoComplete:"email",placeholder:"name@gmail.com",readOnly:Boolean(invite)})}
+        {field("email",emailLabel(invite?.role),{type:"email",autoComplete:"email",placeholder:"name@gmail.com",readOnly:Boolean(invite)})}
         {field("password","Password",{type:"password",autoComplete:"new-password"})}
         <PasswordChecklist value={fields.password}/>
         {field("confirm","Confirm password",{type:"password",autoComplete:"new-password",placeholder:"Re-enter your password"})}
@@ -212,7 +254,11 @@ function SignupForm({className,onBack,onCreate,invite}) {
     <dialog className="admin-dialog spec-terms" ref={terms} aria-labelledby="signup-notice-title">
       <h2 id="signup-notice-title">PAEZ Hub Terms and Conditions &amp; Data Privacy Notice</h2>
       <div tabIndex={0} className="spec-terms-copy">
-        {signupNotice.map(([heading,line],index)=>heading ? <h3 key={index}>{line}</h3> : <p key={index}>{line}</p>)}
+        {signupNotice.map(([heading,line],index)=>{
+          const prefix=line.match(/^([^:]{1,55}:) /)?.[1];
+          return heading ? <h3 key={index}>{line}</h3> :
+            <p key={index}>{prefix ? <><strong>{prefix}</strong>{line.slice(prefix.length)}</> : line}</p>;
+        })}
       </div>
       <div className="admin-buttons"><AdminButton tone="primary" onClick={()=>terms.current.close()}>Done</AdminButton></div>
     </dialog>
@@ -244,7 +290,7 @@ function PreviewEmailCode({email,onVerified}) {
   }}>
     <p>{email}</p>
     {!online && <p>Connect to the internet to use email verification.</p>}
-    <AdminButton tone="soft" disabled={!online} onClick={send}>{challenge ? "Resend code" : "Send code"}</AdminButton>
+    <AdminButton tone="soft" disabled={!online} onClick={send}>{challenge ? "Generate a new preview code" : "Generate preview code"}</AdminButton>
     {challenge && <>
       <p>Preview email code: <strong>{challenge.code}</strong>. Valid for 5 minutes.</p>
       <AdminField label="6-digit code" name="code" inputMode="numeric" pattern="[0-9]{6}" maxLength={6} autoComplete="one-time-code" required/>
@@ -254,20 +300,27 @@ function PreviewEmailCode({email,onVerified}) {
   </form>;
 }
 
-function AdminAccountSettings({kind,account,email,verify,onSave,onClose}) {
+const accountSettings = [
+  ["Edit Account Information","Name, gender, birthdate, and account details"],
+  ["Email Verification","Verify your email address"],
+  ["Security Questions","Used for offline password recovery"],
+  ["Change Password","Update your account password"]
+];
+function AccountSettings({kind,account,email,verify,onSave,onClose}) {
   const [password,setPassword]=React.useState("");
   const [error,setError]=React.useState("");
   const [busy,setBusy]=React.useState(false);
-  const [questions,setQuestions]=React.useState(()=>Array.from({length:3},(_,index)=>account?.recovery?.[index]?.question || ""));
+  const [questions,setQuestions]=React.useState(null);
+  const [current,setCurrent]=React.useState("");
   const profile=account?.profile;
   const edit=kind==="Edit Account Information";
   const security=kind==="Security Questions";
-  if(!account)return <><p>Sign in with a registered Admin account to edit settings.</p><AdminButton onClick={onClose}>Close</AdminButton></>;
+  if(!account)return <><p>Sign in to manage your account settings.</p><div className="admin-buttons"><AdminButton tone="plain" onClick={onClose}>Close</AdminButton></div></>;
   if(kind==="Email Verification")return <>
     {account.emailVerified ? <p>Verified ✓</p> : <PreviewEmailCode email={email} onVerified={()=>onSave({emailVerified:true})}/>}
-    <AdminButton onClick={onClose}>Close</AdminButton>
+    <div className="admin-buttons"><AdminButton tone="plain" onClick={onClose}>Close</AdminButton></div>
   </>;
-  return <form className="spec-form" onSubmit={async event=>{
+  return <form className="spec-form account-settings-form" aria-busy={busy} onSubmit={async event=>{
     event.preventDefault();
     if(busy)return;
     const values=Object.fromEntries(new FormData(event.currentTarget));
@@ -275,16 +328,21 @@ function AdminAccountSettings({kind,account,email,verify,onSave,onClose}) {
     setBusy(true);
     try {
       if(edit){
-        const next=accountProfile({...values,suffix:profile?.suffix || ""});
+        const next=accountProfile(values);
         if(!personNamePattern.test(next.first) || !personNamePattern.test(next.last) ||
           (next.middle && !/^[A-Za-zÑñ]{1,2}$/.test(next.middle)) || next.birthdate>todayInManila())return setError("Check your name and date of birth.");
         return onSave({name:profileName(next),profile:next});
       }
-      if(!await verify(values.current))return setError("Enter your current password.");
+      if(!await verify(current))return setError("Enter your current password.");
       if(security){
+        if(!questions){
+          setQuestions(Array.from({length:3},(_,index)=>account.recovery?.[index]?.question || ""));
+          return;
+        }
         const answers=questions.map((_,index)=>normalizeRecovery(values["answer-"+index]));
-        if(answers.some(answer=>!recoveryPattern.test(answer)))return setError("Use letters and spaces for recovery answers.");
-        const recovery=await Promise.all(questions.map(async(question,index)=>({question,digest:await staffPasswordDigest(answers[index],account.salt)})));
+        const retained=questions.map((question,index)=>question===account.recovery?.[index]?.question && !answers[index]);
+        if(answers.some((answer,index)=>!retained[index] && !recoveryPattern.test(answer)))return setError("Use letters and spaces for each new recovery answer.");
+        const recovery=await Promise.all(questions.map(async(question,index)=>retained[index] ? account.recovery[index] : {question,digest:await staffPasswordDigest(answers[index],account.salt)}));
         return onSave({recovery});
       }
       if(!passwordRules.every(([,test])=>test(password)))return setError("Meet all password requirements.");
@@ -297,12 +355,20 @@ function AdminAccountSettings({kind,account,email,verify,onSave,onClose}) {
       <AdminField label="First name" name="first" defaultValue={profile?.first} placeholder="e.g. Maria" maxLength={99} required/>
       <AdminField label="Middle initial (optional)" name="middle" placeholder="e.g. A" defaultValue={profile?.middle} maxLength={2}/>
       <AdminField label="Last name" name="last" defaultValue={profile?.last} placeholder="e.g. Reyes" maxLength={99} required/>
+      <AdminField label="Suffix (optional)" name="suffix" defaultValue={profile?.suffix} maxLength={12}/>
       <AdminField label="Gender"><select name="sex" defaultValue={profile?.sex || ""} required><option value="">Select gender</option><option>Male</option><option>Female</option></select></AdminField>
       <AdminField label="Date of birth" name="birthdate" type="date" defaultValue={profile?.birthdate} max={todayInManila()} required/>
-      <AdminField label="Gmail address" value={email} readOnly/>
+      <fieldset className="spec-form account-locked-fields"><legend>Account details</legend>
+        <AdminField label={gmailPattern.test(email) ? emailLabel(account.role) : "Email address"} value={email} readOnly/>
+        <AdminField label="Account role" value={account.role} readOnly/>
+        <AdminField label="Account status" value={account.suspended ? "Suspended" : account.deletedAt ? "Deleted" : "Active"} readOnly/>
+        <AdminField label="System UUID" value={account.user_uuid || "—"} readOnly/>
+      </fieldset>
     </> : <>
-      <PasswordField label="Current password" name="current" autoComplete="current-password" required/>
-      {security ? questions.map((question,index)=><div className="spec-form" key={index}>
+      {!questions && <fieldset className="spec-form account-security-fields"><legend>Confirm your identity</legend>
+        <PasswordField label="Current password" name="current" autoComplete="current-password" value={current} onChange={event=>setCurrent(event.target.value)} required/>
+      </fieldset>}
+      {security ? questions?.map((question,index)=><div className="spec-form" key={index}>
         <AdminField label={"Security question "+(index+1)}><select value={question} required onChange={event=>{
           const value=event.target.value;
           setQuestions(items=>items.map((item,i)=>i===index ? value : item));
@@ -310,15 +376,16 @@ function AdminAccountSettings({kind,account,email,verify,onSave,onClose}) {
           <option value="">Choose a question</option>
           {securityQuestions.map(option=><option key={option} disabled={questions.includes(option) && option!==question}>{option}</option>)}
         </select></AdminField>
-        <PasswordField label={"Answer "+(index+1)} name={"answer-"+index} maxLength={99} required/>
-      </div>) : <>
+        <PasswordField label={"Answer "+(index+1)} name={"answer-"+index} maxLength={99}
+          placeholder={question===account.recovery?.[index]?.question ? "Leave blank to keep the saved answer" : "Enter a new answer"}/>
+      </div>) : <fieldset className="spec-form account-security-fields"><legend>Choose a new password</legend>
         <PasswordField label="New password" autoComplete="new-password" value={password} onChange={event=>setPassword(event.target.value)} required/>
         <PasswordChecklist value={password}/>
         <PasswordField label="Confirm password" name="confirm" autoComplete="new-password" required/>
-      </>}
+      </fieldset>}
     </>}
     {error && <p className="assessment-error" role="alert">{error}</p>}
-    <div className="admin-buttons"><AdminButton onClick={onClose} disabled={busy}>Cancel</AdminButton><AdminButton type="submit" tone="primary" disabled={busy}>Save changes</AdminButton></div>
+    <div className="admin-buttons"><AdminButton tone="plain" onClick={onClose} disabled={busy}>Cancel</AdminButton><AdminButton type="submit" tone="primary" disabled={busy}>{security && !questions ? "Unlock questions" : "Save changes"}</AdminButton></div>
   </form>;
 }
 
@@ -337,7 +404,7 @@ function AccountRecovery({accounts,role,onReset,onCancel}) {
     setError("");
     if(!account) {
       const address=email.trim().toLowerCase(), match=accounts[address];
-      if(!gmailPattern.test(address) || !match || match.role!==role || match.deletedAt || match.suspended)return setError("Enter the Gmail address for an active account.");
+      if(!match || !acceptsAccountEmail(role,address,match) || match.role!==role || match.deletedAt || match.suspended)return setError("Enter the email address for an active account.");
       if(method==="cloud" && (!navigator.onLine || !match.emailVerified))return setError("Cloud recovery requires internet and a verified email. You can use security questions instead.");
       if(method==="local" && match.recovery?.length!==3)return setError("This account needs three recovery questions.");
       setSelected(address);
@@ -362,13 +429,13 @@ function AccountRecovery({accounts,role,onReset,onCancel}) {
   if(account && method==="cloud" && !verified)return <section className="spec-form spec-dialog-body">
     <h2>Verify your email</h2>
     <PreviewEmailCode email={selected} onVerified={()=>setVerified(true)}/>
-    <AdminButton onClick={()=>setSelected("")}>Change recovery method</AdminButton>
+    <AdminButton tone="plain" onClick={()=>setSelected("")}>Change recovery method</AdminButton>
     <AdminButton tone="admin-back" onClick={onCancel}>Back to sign-in</AdminButton>
   </section>;
-  return <form className="spec-form spec-dialog-body" onSubmit={submit}>
+  return <form className="spec-form spec-dialog-body" aria-busy={busy} onSubmit={submit}>
     <h2>Reset password</h2>
     {!account ? <>
-      <AdminField label="Gmail address" placeholder="name@gmail.com" type="email" required value={email} onChange={event=>setEmail(event.target.value)}/>
+      <AdminField label={emailLabel(role)} placeholder="name@gmail.com" type="email" required value={email} onChange={event=>setEmail(event.target.value)}/>
       <AdminField label="Recovery method"><select value={method} onChange={event=>{setMethod(event.target.value);setError("");}}><option value="cloud">Cloud email code</option><option value="local">Local security questions</option></select></AdminField>
     </> : !verified ? account.recovery.map((item,index)=><PasswordField key={item.question} label={item.question} name={"answer-"+index} maxLength={99} required/>) : <>
       <PasswordField label="New password" autoComplete="new-password" value={password} onChange={event=>setPassword(event.target.value)} required/>
@@ -395,10 +462,23 @@ function IssueForm({onClose,onSubmit}) {
     <AdminField label="Description"><textarea name="description" maxLength={500} required/></AdminField>
     <AdminField label="Usability rating (optional)"><select name="rating"><option value="">Choose a rating</option>{[1,2,3,4,5].map(rating=><option key={rating}>{rating}</option>)}</select></AdminField>
     {error && <p className="assessment-error" role="alert">{error}</p>}
-    <div className="admin-buttons"><AdminButton tone="soft" onClick={onClose}>Cancel</AdminButton><AdminButton type="submit" tone="primary">Send report</AdminButton></div>
+    <div className="admin-buttons"><AdminButton tone="plain" onClick={onClose}>Cancel</AdminButton><AdminButton type="submit" tone="primary">Send report</AdminButton></div>
   </form>;
 }
 
+function generateClassCode(subject,grade,classes) {
+  const prefix=subject.normalize("NFD").toUpperCase().replace(/[^A-Z]/g,"").slice(0,3).padEnd(3,"X")+grade.slice(-2)+"-";
+  const alphabet="ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+  const capacity=alphabet.length**3;
+  const used=new Set(classes.map(entry=>entry[3]));
+  const start=crypto.getRandomValues(new Uint32Array(1))[0]%capacity;
+  for(let offset=0;offset<capacity;offset++){
+    const number=(start+offset)%capacity;
+    const code=prefix+[Math.floor(number/alphabet.length**2),Math.floor(number/alphabet.length)%alphabet.length,number%alphabet.length].map(index=>alphabet[index]).join("");
+    if(!used.has(code))return code;
+  }
+  return null;
+}
 function CreateClassForm({classes,onCancel,onCreate}) {
   const [error,setError]=React.useState("");
   return <form className="spec-form" onSubmit={event=>{
@@ -408,9 +488,8 @@ function CreateClassForm({classes,onCancel,onCreate}) {
     if(!subject || !section || values.end<=values.start) return setError("Enter a subject and section, and set the end time after the start time.");
     if(classes.some(entry=>classLifecycle(entry)!=="Purged" && [entry[1],entry[2],entry[5].grade,entry[5].strand].join("|").toLowerCase()===[subject,section,values.grade,values.strand].join("|").toLowerCase())) return setError("This class already exists.");
     const initials=subject.split(/\s+/).slice(0,4).map(word=>word[0]).join("").toUpperCase().replace(/[^A-Z0-9]/g,"") || "CLASS";
-    let code;
-    do { code=initials+"-"+crypto.randomUUID().slice(0,8).toUpperCase(); }
-    while(classes.some(entry=>entry[3]===code));
+    const code=generateClassCode(subject,values.grade,classes);
+    if(!code)return setError("There are no class codes left for this subject and grade.");
     onCreate([initials,subject,section,code,0,{...values,createdAt:Date.now()}]);
   }}>
     <h2 id="admin-dialog-title">Create class</h2>
@@ -423,7 +502,7 @@ function CreateClassForm({classes,onCancel,onCreate}) {
     <AdminField label="Start time" name="start" type="time" required/>
     <AdminField label="End time" name="end" type="time" required/>
     {error && <p role="alert" className="assessment-error">{error}</p>}
-    <div className="admin-buttons"><AdminButton onClick={onCancel}>Cancel</AdminButton><AdminButton type="submit" tone="primary">Create class</AdminButton></div>
+    <div className="admin-buttons"><AdminButton tone="plain" onClick={onCancel}>Cancel</AdminButton><AdminButton type="submit" tone="primary">Create class</AdminButton></div>
   </form>;
 }
 
@@ -441,7 +520,7 @@ function AccessCodeForm({classes,subject,onCancel,onGenerate,initialKind="pin"})
     <AdminField label="Code type"><select name="kind" defaultValue={initialKind}><option value="pin">Classroom session PIN</option><option value="makeup">Single-use makeup token</option></select></AdminField>
     <ScheduleFields/>
     {error && <p role="alert" className="assessment-error">{error}</p>}
-    <div className="admin-buttons"><AdminButton onClick={onCancel}>Cancel</AdminButton><AdminButton type="submit" tone="primary">Generate code</AdminButton></div>
+    <div className="admin-buttons"><AdminButton tone="plain" onClick={onCancel}>Cancel</AdminButton><AdminButton type="submit" tone="primary">Generate code</AdminButton></div>
   </form>;
 }
 
@@ -508,14 +587,14 @@ function AssessmentAttempt({assessment,onComplete}) {
       </label>)}
     </fieldset>
     <div className="admin-buttons">
-      {index>0 && <AdminButton onClick={()=>setIndex(index-1)}>Previous</AdminButton>}
+      {index>0 && <AdminButton tone="plain" onClick={()=>setIndex(index-1)}>Previous</AdminButton>}
       <AdminButton tone="primary" disabled={!answered || !remaining} onClick={()=>Date.now()>=deadline ? finish(true) : index===questions.length-1 ? finish(false) : setIndex(index+1)}>{index===questions.length-1 ? "Submit assessment" : "Next question"}</AdminButton>
     </div>
   </section>;
 }
 
-function MaterialViewer({file}) {
-  const [open,setOpen]=React.useState(false);
+function MaterialViewer({file,defaultOpen=false,showFilename=false}) {
+  const [open,setOpen]=React.useState(defaultOpen);
   const [url,setUrl]=React.useState("");
   React.useEffect(()=>{
     const next=URL.createObjectURL(file);
@@ -523,31 +602,98 @@ function MaterialViewer({file}) {
     return ()=>URL.revokeObjectURL(next);
   },[file]);
   return <div className="spec-form">
-    <AdminButton tone="soft" aria-expanded={open} onClick={()=>setOpen(value=>!value)}>{open ? "Close" : "View"} {file.name}</AdminButton>
+    {showFilename && <p className="material-filename">{file.name}</p>}
+    <div className="material-actions">
+      <AdminButton tone={open ? "plain" : "primary"} aria-label={(open ? "Close " : "View ")+file.name} aria-expanded={open} onClick={()=>setOpen(value=>!value)}>{open ? "Close PDF" : "View PDF"}</AdminButton>
+      {url && <a className="admin-button plain" href={url} download={file.name} aria-label={"Download "+file.name}>Download PDF</a>}
+    </div>
     {open && url && <iframe className="student-material-viewer" title={file.name} src={url+"#toolbar=0"}/>}
   </div>;
 }
-function StudentSchoolwork({catalog,memberships,assessments,materials,results,makeup,clock,onStart,showEmpty}) {
-  const classes=memberships.filter(index=>["Active","Archived"].includes(classLifecycle(catalog[index],clock)));
-  if(!classes.length)return showEmpty ? <p className="student-class-work">Join a class to see its materials and assessments.</p> : null;
-  return <section className="spec-form student-class-work" aria-label="Published class work">
-    {classes.map(index=><section key={catalog[index][3]} className="spec-form student-class-work-card">
-      <h3>{classTitle(catalog[index])}</h3>
-      {materials.filter(item=>item.subject===index && item.visible && item.files?.length).map(item=><div className="spec-form" key={item.title}>
-        <strong>{item.title}</strong>{item.description && <p>{item.description}</p>}
-        {item.files.map((file,i)=><MaterialViewer key={i} file={file}/>)}
-      </div>)}
-      {assessments.filter(item=>item.subject===index && item.state==="Published").map(item=>{
-        const closing=Math.max(scheduleTime(item.end),makeup[index] || 0);
-        const active=classLifecycle(catalog[index],clock)==="Active" && clock>=scheduleTime(item.start) && clock<closing;
+const demoReading = {
+  "Network Fundamentals":["A network connects devices so they can exchange information.","Switches forward frames within a network. Routers forward packets between networks."],
+  "OSI Model Quick Guide":["The layers are Physical, Data Link, Network, Transport, Session, Presentation,","and Application. The Network layer handles logical addressing and routing."],
+  "Functions and Their Graphs":["A function assigns each input exactly one output.","For f[x] = 2x + 3, f[4] = 11. What is f[0]?"],
+  "Trigonometric Identities Guide":["The Pythagorean identity is sin^2 x + cos^2 x = 1.","Divide both sides by cos^2 x to derive the secant identity."],
+  "Conic Sections Practice":["Identify the curve described by [x - 2]^2 + [y + 3]^2 = 16.","Find its center and radius."]
+};
+function demoHandout(title) {
+  const stream="BT /F1 20 Tf 54 735 Td ("+title+") Tj /F1 12 Tf 0 -28 Td (PAEZ Hub demo workspace) Tj "+
+    demoReading[title].map(line=>"0 -23 Td ("+line+") Tj").join(" ")+" ET\n";
+  const objects=[
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>",
+    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+    "<< /Length "+stream.length+" >>\nstream\n"+stream+"endstream"
+  ];
+  let pdf="%PDF-1.4\n";
+  const offsets=objects.map((object,index)=>{
+    const offset=pdf.length;
+    pdf+=(index+1)+" 0 obj\n"+object+"\nendobj\n";
+    return String(offset).padStart(10,"0")+" 00000 n \n";
+  });
+  const xref=pdf.length;
+  pdf+="xref\n0 6\n0000000000 65535 f \n"+offsets.join("")+"trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n"+xref+"\n%%EOF\n";
+  return new File([pdf],title+".pdf",{type:"application/pdf"});
+}
+const postedDate = value=>new Intl.DateTimeFormat("en-PH",{dateStyle:"medium",timeZone:"Asia/Manila"}).format(value);
+function StudentSchoolwork({catalog,classes,assessments,materials,results,makeup,clock,onOpen,attempt,reading=true,sampleAssessment}) {
+  const visibleMaterials=materials.filter(item=>classes.includes(item.subject) && item.visible && item.files?.length);
+  const visibleAssessments=assessments.filter(item=>classes.includes(item.subject) && item.state==="Published");
+  return <div className="student-work-grid">
+    {reading && <AdminCard className="student-work-panel">
+      <AdminLabel>Today's reading</AdminLabel><h2>Study Modules</h2>
+      {!visibleMaterials.length && <EmptyState kind="reading"/>}
+      {visibleMaterials.map(item=><article className="student-work-item" key={item.subject+"-"+item.title}>
+        <h3>{item.title}</h3>
+        <p>{[catalog[item.subject][1],item.files.length+(item.files.length===1 ? " PDF" : " PDFs"),item.postedAt && postedDate(item.postedAt)].filter(Boolean).join(" · ")}</p>
+        {item.description && <p>{item.description}</p>}
+        {item.files.map((file,index)=><MaterialViewer key={index} file={file} showFilename={item.files.length>1}/>)}
+      </article>)}
+    </AdminCard>}
+    <AdminCard className="student-work-panel">
+      <AdminLabel>Quizzes &amp; exams</AdminLabel><h2>Assessments</h2>
+      {sampleAssessment}
+      {!sampleAssessment && !visibleAssessments.length && <EmptyState kind="tasks"/>}
+      {visibleAssessments.map(item=>{
+        const closing=assessmentClosing(item,makeup[item.subject]);
         const result=results[item.id];
-        return <div className="spec-form" key={item.id}><strong>{item.title}</strong><p>{timestamp(scheduleTime(item.start))} – {timestamp(closing)} PHT</p>
-          {item.instructions && <p>{item.instructions}</p>}
-          {result ? <p>Score: {result.score}/{result.total}{result.expired && " · Submitted when time expired"}</p> :
-            <AdminButton tone="primary" disabled={!active} onClick={()=>onStart(item)}>{active ? "Start assessment" : clock<scheduleTime(item.start) ? "Scheduled" : "Closed"}</AdminButton>}
-        </div>;
+        const status=result ? "Submitted" : attempt?.id===item.id ? "In Progress" :
+          clock>=closing ? "Closed" : clock<scheduleTime(item.start) || classLifecycle(catalog[item.subject],clock)!=="Active" ? "Locked" : "Not Started";
+        const points=item.questions.reduce((total,question)=>total+assessmentPoints(item,question),0);
+        return <article className="student-work-item" key={item.id}>
+          <h3>{item.title}</h3>
+          <p>{item.type} · {item.asynchronous ? item.minutes+" mins" : "Class session"} · {item.questions.length} {item.questions.length===1 ? "question" : "questions"} · {points} pts</p>
+          <div className="material-actions"><p>Closes {timestamp(closing)} PHT</p><span className="admin-pill">{status}</span></div>
+          <AdminButton tone={result ? "plain" : "primary"} disabled={status==="Closed" || status==="Locked"} onClick={()=>onOpen(item)}>
+            {result ? "View Score" : "View instructions"}
+          </AdminButton>
+        </article>;
       })}
-    </section>)}
+    </AdminCard>
+  </div>;
+}
+function assessmentClosing(item,makeupEnd=0) {
+  return item.closedAt ?? Math.max(scheduleTime(item.end),makeupEnd);
+}
+function AssessmentAccess({item,result,hasMakeup,onStart,onClose}) {
+  const [error,setError]=React.useState("");
+  return <section className="spec-form">
+    <h2>{item.title}</h2>
+    {result ? <p>Score: {result.score}/{result.total}{result.expired && " · Submitted when time expired"}</p> :
+      <form className="spec-form" onSubmit={event=>{
+        event.preventDefault();
+        const pin=new FormData(event.currentTarget).get("pin");
+        if(!onStart(pin))setError("Enter a valid, active 4-digit PIN for this class.");
+      }}>
+        {item.instructions && <p className="assessment-instructions">{item.instructions}</p>}
+        {hasMakeup ? <p>Your redeemed makeup token grants access to this assessment.</p> :
+          <AdminField label="Session PIN" name="pin" inputMode="numeric" pattern="[0-9]{4}" maxLength={4} required/>}
+        {error && <p className="assessment-error" role="alert">{error}</p>}
+        <div className="admin-buttons"><AdminButton tone="plain" onClick={onClose}>Cancel</AdminButton><AdminButton tone="primary" type="submit">Start assessment</AdminButton></div>
+      </form>}
+    {result && <div className="admin-buttons"><AdminButton tone="plain" onClick={onClose}>Close</AdminButton></div>}
   </section>;
 }
 
@@ -569,12 +715,12 @@ function ActivityLog({logs}) {
       <AdminField label="From date" type="date" value={filter.from} onChange={event=>update("from",event.target.value)}/>
       <AdminField label="To date" type="date" value={filter.to} onChange={event=>update("to",event.target.value)}/>
     </div>
-    <SpecTable headers={["Timestamp (PHT)","User and role","Action","Environment"]} rows={visible.map(item=>[item.id,timestamp(item.time),<>{item.name} <span className="admin-pill">{item.role}</span></>,item.action+(item.detail ? " · "+item.detail : ""),item.environment])} empty="No activity matches these filters."/>
+    <SpecTable headers={["Timestamp (PHT)","User and role","Action","Environment"]} rows={visible.map(item=>[item.id,timestamp(item.time),<>{item.name} <span className="admin-pill">{item.role}</span></>,item.action+(item.detail ? " · "+item.detail : ""),item.environment])} empty={logs.length ? "No activity matches these filters." : <EmptyState kind="audit"/>}/>
   </AdminCard>;
 }
 
 function SpecTable({headers,rows,empty}) {
-  if(!rows.length)return <p>{empty}</p>;
+  if(!rows.length)return typeof empty==="string" ? <p>{empty}</p> : empty;
   return <div className="admin-record-scroll" tabIndex={0} role="region" aria-label={headers.join(", ")}><table className="admin-table spec-table">
     <thead><tr>{headers.map(header=><th key={header} scope="col">{header}</th>)}</tr></thead>
     <tbody>{rows.map(([key,...cells])=><tr key={key}>{cells.map((value,index)=>index===0 ? <th key={index} scope="row">{value}</th> : <td key={index}>{value}</td>)}</tr>)}</tbody>
@@ -583,7 +729,7 @@ function SpecTable({headers,rows,empty}) {
 function SpecTabs({tabs,active,onChange}) {
   return <div className="admin-tabs">{tabs.map(tab=><AdminButton key={tab} tone={active===tab ? "primary" : "soft"} aria-pressed={active===tab} onClick={()=>onChange(tab)}>{tab}</AdminButton>)}</div>;
 }
-function SpecDialog({open,onClose,title,busy=false,children}) {
+function SpecDialog({open,onClose,title,children}) {
   const ref=React.useRef(null);
   const titleId=React.useId();
   React.useEffect(()=>{
@@ -592,7 +738,7 @@ function SpecDialog({open,onClose,title,busy=false,children}) {
     if(!open && dialog.open)dialog.close();
   },[open]);
   return <dialog className="admin-dialog superadmin-modal" ref={ref} aria-labelledby={titleId} onCancel={event=>{event.preventDefault();onClose();}}>
-    {open && <><SuperadminModalClose onClose={onClose} disabled={busy}/><h2 id={titleId}>{title}</h2>{children}</>}
+    {open && <><h2 id={titleId}>{title}</h2>{children}</>}
   </dialog>;
 }
 
@@ -663,28 +809,28 @@ function PeopleDirectory({accounts,setAccounts,actor,verifyActor,log,clock,catal
             ...Object.fromEntries(previous.map(([parent])=>[parent,classFilters[parent]])),[key]:event.target.value
           })}>
             <option value="">All {label.toLowerCase()}s</option>
-            {(key==="grade" ? schoolGrades : [...new Set(options)].sort((a,b)=>a.localeCompare(b))).map(option=><option key={option}>{option}</option>)}
+            {(key==="grade" ? schoolGrades : key==="strand" ? schoolStrands : [...new Set(options)].sort((a,b)=>a.localeCompare(b))).map(option=><option key={option}>{option}</option>)}
           </select></AdminField>;
         })}
       </div>
       <div className="admin-buttons">
         <p role="status">{visible.length} {visible.length===1 ? "student" : "students"}</p>
-        {(hasClassFilters || studentSearch) && <AdminButton tone="soft" onClick={()=>{setClassFilters({});setStudentSearch("");}}>Clear filters</AdminButton>}
+        {(hasClassFilters || studentSearch) && <AdminButton tone="plain" onClick={()=>{setClassFilters({});setStudentSearch("");}}>Clear filters</AdminButton>}
       </div>
     </div>}
-    <SpecDialog open={Boolean(pending)} onClose={()=>!busy && setPending(null)} title={pending?.action} busy={busy}>
-      {pending && <form onSubmit={apply}><div className="superadmin-modal-card"><p>{accounts[pending.email]?.name}</p>
+    <SpecDialog open={Boolean(pending)} onClose={()=>!busy && setPending(null)} title={pending?.action}>
+      {pending && <form aria-busy={busy} onSubmit={apply}><div className="superadmin-modal-card"><p>{accounts[pending.email]?.name}</p>
       {pending.action==="Demote access" && <PasswordField label="Re-enter your password" name="password" required/>}
       {pending.action==="Delete account" && <p>The account can be restored for 30 days.</p>}
       {error && <p className="assessment-error" role="alert">{error}</p>}</div>
-      <div className="admin-buttons"><AdminButton disabled={busy} type="submit" tone="primary">Confirm</AdminButton><AdminButton disabled={busy} onClick={()=>setPending(null)}>Cancel</AdminButton></div>
+      <div className="admin-buttons"><AdminButton disabled={busy} type="submit" tone="primary">Confirm</AdminButton><AdminButton tone="plain" disabled={busy} onClick={()=>setPending(null)}>Cancel</AdminButton></div>
       </form>}
     </SpecDialog>
     <SpecTable headers={["Full name","Email","Role","Status","Actions"]} rows={visible.map(([email,item])=>{
       const actions=item.deletedAt ? ["Restore account"] : item.role!=="Student" ? ["Demote access"] : [item.suspended?"Resume account":"Suspend account","Delete account"];
       return [email,item.name,email,item.role,item.deletedAt ? "Deleted" : item.suspended ? "Suspended" : "Active",
         email===actor ? "Current account" : <SuperadminActions label={"Actions for "+item.name} actions={actions} onSelect={action=>select(email,action)}/>];
-    })} empty={filter==="Students" ? "No students match the selected filters." : "No accounts in this view."}/>
+    })} empty={["Suspended","Deleted"].includes(filter) ? <EmptyState kind="people"/> : filter==="Students" ? "No students match the selected filters." : "No accounts in this view."}/>
   </AdminCard>;
 }
 
@@ -712,9 +858,9 @@ function ClassArchive({catalog,setCatalog,clock,log}) {
     <SpecTabs tabs={["Active","Archived","Deleted"]} active={view} onChange={value=>{setView(value);setPending(null);}}/>
     <SpecDialog open={Boolean(pending)} onClose={()=>setPending(null)} title={pending?.action}>
       <div className="superadmin-modal-card"><p>{classTitle(pending?.entry)}</p></div><div className="admin-buttons">
-      <AdminButton tone="primary" onClick={apply}>Confirm</AdminButton><AdminButton onClick={()=>setPending(null)}>Cancel</AdminButton></div>
+      <AdminButton tone="primary" onClick={apply}>Confirm</AdminButton><AdminButton tone="plain" onClick={()=>setPending(null)}>Cancel</AdminButton></div>
     </SpecDialog>
-    <SpecTable headers={["Class and section","Grade and strand","Faculty","Status","Archive timing","Actions"]} empty="No classes in this view." rows={visible.map(entry=>{
+    <SpecTable headers={["Class and section","Grade and strand","Faculty","Status","Archive timing","Actions"]} empty={view==="Active" ? "No classes in this view." : <EmptyState kind="lifecycle"/>} rows={visible.map(entry=>{
       const details=entry[5];
       const timing=view==="Active" ? "Auto-archives in "+Math.ceil((details.createdAt+180*dayMs-clock)/dayMs)+" days" :
         view==="Deleted" ? "Purges in "+Math.ceil((details.deletedAt+30*dayMs-clock)/dayMs)+" days" : "Read-only";
@@ -762,7 +908,7 @@ function SupportDesk({reports,setReports,log}) {
         </div>
         <div className="admin-buttons">
           {tab===tabs[0] && <AdminButton type="submit" tone="primary">Save notes</AdminButton>}
-          <AdminButton onClick={()=>setSelected(null)}>Close details</AdminButton>
+          <AdminButton tone="plain" onClick={()=>setSelected(null)}>Close details</AdminButton>
         </div>
       </form>}
     </SpecDialog>
@@ -775,6 +921,6 @@ function SupportDesk({reports,setReports,log}) {
           }}/>] :
         [item.id,item.summary,item.role,item.section || "—",item.rating ? item.rating+" / 5" : "—",item.description,timestamp(item.time),
           <SuperadminActions label={"Actions for "+item.summary} actions={["View details"]} onSelect={()=>setSelected(item.id)}/>])}
-      empty="No submissions in this view."/>
+      empty={<EmptyState kind="support"/>}/>
   </AdminCard>;
 }

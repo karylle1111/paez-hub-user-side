@@ -26,4 +26,6 @@ To change a design detail, find the element in its .jsx file, copy its className
 
 dev.cjs compiles both JSX and Tailwind when the preview starts or the source changes. tailwind-compiler.cjs connects that server to the bundled Tailwind compiler. The server sends compiled CSS to the browser through the stylesheet link in index.html. Edit the source tailwind.css in VS Code.
 
-The portal is a frontend demo. The Student sample exam accepts `MIDTERM-DIT34`, saves one response, and displays the calculated score on Home and Tasks. Admin module visibility and Superadmin synchronization actions update their respective demo views. These changes are kept in memory and reset when the preview reloads. Account and enrollment flows use demo data. The preview does not connect to school hubs.
+The preview starts with no class, material, or assessment records for signed-in accounts. Use **Open student demo** or **Open demo workspace** on the appropriate sign-in page to explore sample records. The Student sample exam displays its four-digit PIN on the instructions screen.
+
+PAEZ Hub can be installed from supported browsers on localhost or HTTPS. After the first online load, the app interface can open offline. Preview accounts, enrollment, uploaded files, assessments, and sync records are stored in memory and reset on reload. Email verification displays a local preview code. Live email delivery, persistent accounts and records, and school Hub synchronization require a backend.

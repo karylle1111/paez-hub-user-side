@@ -1,7 +1,7 @@
 const State = React.createContext(null);
 const studentUpdates=[
   ["Class announcement","A message from Prof. Santos","Use the class inbox for questions about tasks, modules, and assessments.","Open class inbox","264:1667","10 min ago"],
-  ["Tasks","Your class worksheets are due today","Network Topology Worksheet and OSI Model Worksheet · IT Core – Networking","View class tasks","264:1682","1 hr ago"],
+  ["Assessments","Midterm Examination is available","IT Core – Networking · 20 minutes · 1 question","View assessment","264:1682","1 hr ago"],
   ["Study modules","Network Fundamentals is available","Review your class reading in IT Core – Networking. PDF · 12 pages","Open module","264:1697","2 hr ago"],
   ["Results","Midterm Examination result","You scored 100% · Passed · IT Core – Networking","View result","264:1715","1 day ago"],
   ["Study modules","OSI Model Quick Guide is available","A quick reference for IT Core – Networking. PDF · 8 pages","Open module","264:1729","1 day ago"]
@@ -27,14 +27,21 @@ const portalSections = {
 };
 const answers = ["264:1196", "264:1200", "264:1204", "264:1209"];
 const examAnswerLabels = ["A · Physical layer", "B · Data Link layer", "C · Network layer", "D · Transport layer"];
-const modules = new Set(["264:330","264:340","264:578","264:588","264:1697","264:1729"]);
+const demoPin = "6034";
+const demoStudentModules = new Map([
+  ["264:330","Network Fundamentals"],["264:578","Network Fundamentals"],["264:1697","Network Fundamentals"],
+  ["264:340","OSI Model Quick Guide"],["264:588","OSI Model Quick Guide"],["264:1729","OSI Model Quick Guide"]
+]);
 const routeMap = Object.fromEntries(PROTOTYPE.flatMap(([, controls]) =>
   controls.flatMap(([id, , reactions]) => reactions.filter(([trigger]) => trigger === "ON_CLICK").map(([, actions]) => [id, actions[0]]))
 ));
 const specialControls = new Set([
   "264:1642","264:1644","264:1648","264:1649","264:1213",
-  "264:638","264:872","264:1006","264:1453","264:1461",...answers,...modules
+  "264:638","264:872","264:1006","264:1453","264:1461",...answers,...demoStudentModules.keys()
 ]);
+const linkedRows = new Set(["264:559","264:813","264:847","264:859"]);
+const actionNames = /^(button|action button|open class button|return navigation|back(?: to .+)?|choose file|done|cancel|close confirmation|view request status|archive class|open class|(?:un)?mute class notifications|save security questions|update password|submit exemption request|verify and continue|reset password)$/i;
+const textActionNames = /^(return navigation|back(?: to .+)?|cancel|close confirmation|view request status)$/i;
 const contentText = value => React.Children.toArray(value).map(child =>
   typeof child === "string" || typeof child === "number" ? child : child.props ? contentText(child.props.children ?? child.props.slots) : ""
 ).join(" ").trim();
@@ -62,7 +69,7 @@ function WorksheetFiles() {
   return <div className="worksheet-files">
     {entry?.file ? <>
       <strong className="worksheet-filename">{entry.file.name}</strong><span>1 of 1 file attached</span>
-      <button type="button" className="worksheet-remove" onClick={() => update(null)}>Remove file</button>
+      <button type="button" className="portal-text-action" onClick={() => update(null)}>Remove file</button>
       <button type="button" onClick={() => update({...entry,sent:true})}>Submit worksheet</button>
     </> : <>
       <span>Attach one file to submit your worksheet.</span>
@@ -78,19 +85,32 @@ function DesignNode({ tag, props, slots }) {
   const { page, action, seconds, answer, flag, confirmed, examResult, cleared, unread, filter } = state;
   const id=props["data-node-id"];
   const name=props["data-name"];
+  if(Object.hasOwn(portalSections,page) && (name==="Header" || name==="Portal header")){
+    const title=page===HOME ? "Welcome, "+(state.studentAccount?.name || "Student") :
+      ["264:2028","264:2077"].includes(page) ? "Worksheets" :
+      portalSections[page]===CLASSES ? "Classes" : portalSections[page]===TASKS ? "Assessments" :
+      portalSections[page]===PROFILE ? "Profile" : "Notifications";
+    return <WorkspaceHeader nodeProps={props} portal="Student Portal" title={title} unread={unread}
+      current={page==="264:1612"} onOpen={state.openNotifications} onHome={state.goHome}/>;
+  }
   if(name==="Notification Button" || name==="Notifications button")return <div className="admin-header-actions student-notification-trigger"><NotificationBell unread={unread} current={page==="264:1612"} onOpen={state.openNotifications}/></div>;
-  if(id==="264:1633")return <NotificationFeed items={cleared ? [] : studentUpdates.map(([category,title,detail,label,id,time],index)=>({
+  if(id==="264:1633")return <NotificationFeed items={cleared || !state.demo ? [] : studentUpdates.map(([category,title,detail,label,id,time],index)=>({
     id,category,title,detail,label,time,group:index<3 ? "Today" : "Yesterday",unread:index<3 && unread>0
   }))} topic="from your class" filter={filter==="all" ? "All" : "Unread"} onFilter={value=>action(value==="All" ? "264:1642" : "264:1644")}
     onReadAll={()=>action("264:1648")} onClear={()=>action("264:1649")} onOpen={item=>action(item.id)}/>;
+  if(id==="264:279" && !state.demo) return React.createElement(tag,props,state.dashboard);
+  if(id==="264:1990" && !state.demo) return React.createElement(tag,props,state.archivedClasses);
+  if(id==="264:1988" && !state.demo) slots=state.archivedCount+" ARCHIVED";
   if(id==="264:440") {
     return React.createElement(tag,props,
-      ...(!state.studentAccount ? React.Children.toArray(slots) : []),
+      ...(state.demo ? React.Children.toArray(slots) : []),
       state.schoolwork);
   }
+  if(id==="264:795" && state.studentAccount)return React.createElement(tag,props,state.profileDetails);
   if(page===CLASSES && id==="264:438") slots=state.enrolledCount+" ENROLLED";
-  if(id==="264:846") return React.createElement(tag,props,...React.Children.toArray(slots),
-    <button type="button" className="admin-button soft" aria-haspopup="dialog" onClick={state.openReport}>Report an issue</button>);
+  if(id==="264:846") return React.createElement(tag,props,
+    ...(state.demo ? React.Children.toArray(slots) : accountSettings.filter(([label])=>label!=="Email Verification").map(([label,description])=><PortalSetting key={label} label={label} description={description}
+      onClick={()=>state.openAccountSettings(label)} dialog/>)));
   if(id==="264:1614")return null;
   if(name==="Connection status" || ["264:263","264:401","264:486","264:647","264:767","264:1787","264:1844","264:1885","264:1951"].includes(id)) return null;
   if(id==="264:117") return <SignupForm className={props.className} onBack={()=>action("264:118")} onCreate={state.completeSignup}/>;
@@ -114,30 +134,32 @@ function DesignNode({ tag, props, slots }) {
     if(id==="264:1306") slots=state.signupDetails?.username || slots;
   }
   if(state.studentAccount) {
+    if(id==="264:821")slots=state.studentAccount.emailVerified ? "Email address verified" : "Review your email verification status";
     if(id==="264:798")slots="Date of birth";
     if(id==="264:800")slots=state.studentAccount.birthdate || "\u2014";
     if(id==="264:804")slots="Gmail address";
     if(id==="264:806" || id==="264:883")slots=state.studentAccount.email;
     if(id==="264:879")slots=state.studentAccount.name.split(/\s+/).slice(0,2).map(part=>part[0]).join("").toUpperCase();
     if(id==="264:882")slots=state.studentAccount.name;
-    if(id==="264:887")return state.studentAccount.emailVerified ? React.createElement(tag,props,"Email verified") :
-      <button type="button" className="admin-button soft" onClick={state.verifyStudentEmail}>Verify email</button>;
+    if(id==="264:885" && !state.studentAccount.emailVerified)return null;
+    if(id==="264:887")slots=state.studentAccount.emailVerified ? "Email verified" : "Email verification pending";
   }
   if(name==="Reason input" || /textarea/i.test(name||"")) return <textarea aria-label="Reason" placeholder={contentText(slots)} className="portal-reason"/>;
   if(id==="264:1001"){
-    const sample=contentText(slots);
     return React.createElement("input", {
       "data-node-id":id,
       className:"code-input",
-      "aria-label":"Exam code",
-      placeholder:sample
+      "aria-label":"Examination PIN",
+      inputMode:"numeric",
+      maxLength:4,
+      placeholder:"Enter 4-digit PIN"
     });
   }
-  if(id==="264:1005") slots="Demo examination code: MIDTERM-DIT34";
+  if(id==="264:1005") slots="Demo examination PIN: "+demoPin+" · Expires "+timestamp(state.demoEnd)+" PHT";
   const remaining = Math.floor(seconds/60)+":"+String(seconds%60).padStart(2,"0")+" remaining";
   if(page===EXAM){
     if(id==="264:1186") slots=remaining;
-    if(id==="264:1188") props={...props,style:{width:answer ? "100%" : "0%"}};
+    if(id==="264:1188") props={...props,"data-complete":Boolean(answer)};
     if(id==="264:1224"||id==="264:1228") return null;
     if(id==="264:1222") slots=answer ? "1 of 1 questions answered" : "0 of 1 questions answered";
     if(id==="264:1221" && !answer) slots="Select an answer";
@@ -149,13 +171,9 @@ function DesignNode({ tag, props, slots }) {
       slots=[];
     }
   }
-  if(page===TASKS){
-    if(id==="264:694" && examResult) return null;
-    if(id==="264:715" && !examResult) return <p>No examinations submitted this session.</p>;
-  }
   if(page===HOME && id==="264:357" && !examResult) return <p>No examinations submitted this session.</p>;
-  if(examResult && ["264:369","264:727","264:1546"].includes(id)) slots=examResult.correct ? "100%" : "0%";
-  if(examResult && ["264:371","264:729","264:1547"].includes(id)) slots=examResult.correct ? "Passed" : "Failed";
+  if(examResult && ["264:369","264:1546"].includes(id)) slots=examResult.correct ? "100%" : "0%";
+  if(examResult && ["264:371","264:1547"].includes(id)) slots=examResult.correct ? "Passed" : "Failed";
   if(page===EXAM_REVIEW){
     if(["264:1363","264:1431","264:1441","264:1446"].includes(id)) return null;
     if(id==="264:1358") slots="Review answers · "+remaining;
@@ -176,7 +194,9 @@ function DesignNode({ tag, props, slots }) {
 
   if(routeMap[id]||specialControls.has(id)){
     const native=tag==="button";
-    props={...props,className:(props.className||"")+" portal-action", "aria-label":props["aria-label"]||contentText(slots)||name||"Open", onClick:e=>{e.preventDefault();e.stopPropagation();action(id);}};
+    const standalone=(native || tag==="a") && !linkedRows.has(id) && actionNames.test(name || "");
+    const buttonStyle=standalone ? (textActionNames.test(name) ? " portal-text-action" : " portal-cta") : "";
+    props={...props,className:(props.className||"")+" portal-action"+buttonStyle, "aria-label":props["aria-label"]||contentText(slots)||name||"Open", onClick:e=>{e.preventDefault();e.stopPropagation();action(id);}};
     if(native) props.type="button";
     else {
       props.role="button"; props.tabIndex=0;
@@ -238,7 +258,7 @@ function ClearNotifications({onCancel,onConfirm}) {
     <h2 className="dialog-title" id="clear-notifications-title">Clear all notifications?</h2>
     <p className="dialog-description">This clears the notification list in this preview.</p>
     <div className="dialog-actions">
-      <button type="button" onClick={onCancel}>Cancel</button>
+      <button type="button" className="portal-text-action" onClick={onCancel}>Cancel</button>
       <button type="button" onClick={onConfirm}>Clear all</button>
     </div>
   </div>;
@@ -256,7 +276,7 @@ function SignOutDialog({open,onCancel,onConfirm}) {
     <h2 id="sign-out-title">Sign out?</h2>
     <p id="sign-out-description">You’ll return to the sign-in screen.</p>
     <div className="sign-out-actions">
-      <button type="button" autoFocus onClick={onCancel}>Cancel</button>
+      <button type="button" className="portal-text-action" autoFocus onClick={onCancel}>Cancel</button>
       <button type="button" onClick={onConfirm}>Sign out</button>
     </div>
   </dialog>;
@@ -291,38 +311,52 @@ function StaffInviteSetup({invitations,onAccept,onBack}) {
     </form>
   </section>;
 }
+function useWorkspaceState(demo,initial,initialDemo=initial) {
+  const [regular,setRegular]=React.useState(initial);
+  const [sample,setSample]=React.useState(initialDemo);
+  return demo ? [sample,setSample] : [regular,setRegular];
+}
 function Shell() {
   const [page,setPage]=React.useState(START);
   const [role,setRole]=React.useState("Student");
+  const [demo,setDemo]=React.useState(false);
+  const [demoEnd]=React.useState(()=>Date.now()+7*dayMs);
   const [staffSession,setStaffSession]=React.useState(null);
   const [staffInvitations,setStaffInvitations]=React.useState({});
   const [staffAccounts,setStaffAccounts]=React.useState({});
   const [actor,setActor]=React.useState("");
-  const [catalog,setCatalog]=React.useState(()=>adminClasses);
-  const [assessments,setAssessments]=React.useState([
+  const [catalog,setCatalog]=useWorkspaceState(demo,[],adminClasses);
+  const [assessments,setAssessments]=useWorkspaceState(demo,[],[
     {title:"Midterm Examination",grade:"60% submitted",state:"Active",subject:0},
     {title:"Functions and Graphs Worksheet",grade:"28/30 avg",state:"Completed",subject:0},
     {title:"Final Examination",grade:"–",state:"Draft",subject:0}
   ]);
-  const [materials,setMaterials]=React.useState([
-    {title:"Functions and Their Graphs.pdf",visible:true,subject:0},
-    {title:"Trigonometric Identities Guide.pdf",visible:true,subject:0},
-    {title:"Conic Sections Practice.pdf",visible:false,subject:0}
-  ]);
-  const [reports,setReports]=React.useState([]);
-  const [logs,setLogs]=React.useState([]);
-  const [accessCodes,setAccessCodes]=React.useState({});
-  const [makeupWindows,setMakeupWindows]=React.useState({});
-  const [backupSnapshots,setBackupSnapshots]=React.useState({});
-  const [memberships,setMemberships]=React.useState({});
-  const [results,setResults]=React.useState({});
+  const [materials,setMaterials]=useWorkspaceState(demo,[],()=>[
+    ["Functions and Their Graphs",true],
+    ["Trigonometric Identities Guide",true],
+    ["Conic Sections Practice",false]
+  ].map(([title,visible])=>{
+    const file=demoHandout(title);
+    return {title:file.name,visible,subject:0,files:[file],file,postedAt:Date.now()};
+  }));
+  const [reports,setReports]=useWorkspaceState(demo,[]);
+  const [logs,setLogs]=useWorkspaceState(demo,[]);
+  const [accessCodes,setAccessCodes]=useWorkspaceState(demo,{});
+  const [makeupWindows,setMakeupWindows]=useWorkspaceState(demo,{});
+  const [backupSnapshots,setBackupSnapshots]=useWorkspaceState(demo,{});
+  const [memberships,setMemberships]=useWorkspaceState(demo,{});
+  const [results,setResults]=useWorkspaceState(demo,{});
+  const [inProgress,setInProgress]=useWorkspaceState(demo,{});
+  const [activeStudentClass,setActiveStudentClass]=React.useState(null);
   const [utility,setUtility]=React.useState(null);
   const [attempt,setAttempt]=React.useState(null);
+  const [assessmentAccess,setAssessmentAccess]=React.useState(null);
+  const [demoModule,setDemoModule]=React.useState(null);
   const [clock,setClock]=React.useState(Date.now);
   const utilityDialog=React.useRef(null);
   const [signupDetails,setSignupDetails]=React.useState(null);
-  const [sync,setSync]=React.useState({pending:0,failed:0,lastSyncedAt:null});
-  const [syncHistory,setSyncHistory]=React.useState([]);
+  const [sync,setSync]=useWorkspaceState(demo,{pending:0,failed:0,lastSyncedAt:null});
+  const [syncHistory,setSyncHistory]=useWorkspaceState(demo,[]);
   const [modal,setModal]=React.useState(null);
   const [confirmSignOut,setConfirmSignOut]=React.useState(false);
   const [prior,setPrior]=React.useState(HOME);
@@ -351,7 +385,7 @@ function Shell() {
   React.useEffect(()=>{
     const sample={time:Date.now(),pending:sync.pending};
     setSyncHistory(history=>[...history.slice(-7),sample]);
-  },[sync.pending,sync.lastSyncedAt]);
+  },[demo,sync.pending,sync.lastSyncedAt]);
   React.useEffect(()=>{
     const expiring=catalog.map((entry,index)=>({entry,index,status:classLifecycle(entry,clock)}));
     const autoArchived=expiring.filter(({entry,status})=>status==="Archived" && !entry[5].archivedAt);
@@ -380,7 +414,7 @@ function Shell() {
       setResults(removeExpiredAccounts);
       log("Purged expired accounts",String(emails.size),"System");
     }
-  },[clock]);
+  },[clock,demo]);
   React.useEffect(()=>{
     const dialog=utilityDialog.current;
     if(utility && !dialog.open)dialog.showModal();
@@ -427,8 +461,8 @@ function Shell() {
 
   async function signIn(username,password) {
     const email=username.trim().toLowerCase();
-    if(!gmailPattern.test(email))return "Enter an address ending in @gmail.com.";
     const account = staffAccounts[email];
+    if(!acceptsAccountEmail(role,email,account))return emailDomainMessage(role);
     if (account && (account.suspended || account.deletedAt || account.purged)) return "This account is unavailable.";
     if (!account || account.role!==role || await staffPasswordDigest(password, account.salt)!==account.passwordDigest) {
       return "The email or password doesn’t match an account for this portal.";
@@ -457,7 +491,7 @@ function Shell() {
     return code;
   }
   const studentKey=actor || "demo";
-  const studentClasses=memberships[studentKey] || (actor ? [] : [0]);
+  const studentClasses=memberships[studentKey] || (demo ? [0] : []);
   function joinWithCode(code) {
     const normalizedCode=code.trim().toUpperCase();
     const classIndex=catalog.findIndex(entry=>entry[3]===normalizedCode);
@@ -469,16 +503,16 @@ function Shell() {
       setCatalog(items=>items.map((entry,index)=>index===access.subject ? [...entry.slice(0,4),entry[4]+1,entry[5]] : entry));
     }
     if(access.kind==="makeup") {
-      setAccessCodes(items=>({...items,[code.toUpperCase()]:{...access,used:true}}));
+      setAccessCodes(items=>({...items,[normalizedCode]:{...access,used:true}}));
       setMakeupWindows(items=>({...items,[studentKey]:{...items[studentKey],[access.subject]:access.end}}));
     }
     log("Redeemed classroom code",classTitle(catalog[access.subject]));
-    return true;
+    return access;
   }
 
   function createStaffInvite(role,email) {
     if (staffSession!=="Superadmin" || !["Admin","Superadmin"].includes(role)) return null;
-    if (!gmailPattern.test(email) || Object.hasOwn(staffAccounts,email)) return null;
+    if (!acceptsEmail(role,email) || Object.hasOwn(staffAccounts,email)) return null;
     const code = "PAEZ-" + crypto.randomUUID().replaceAll("-","").slice(0,16).toUpperCase();
     setStaffInvitations(items=>({...items,[code]:{role,email}}));
     return code;
@@ -491,7 +525,7 @@ function Shell() {
     const passwordDigest = await staffPasswordDigest(fields.password,salt);
     const name=profileName(fields);
     const recoveryHashes=await Promise.all(recovery.map(async ({question,answer})=>({question,digest:await staffPasswordDigest(normalizeRecovery(answer),salt)})));
-    setStaffAccounts(accounts=>({...accounts,[invite.email]:{role:invite.role,name,profile:accountProfile(fields),salt,passwordDigest,recovery:recoveryHashes}}));
+    setStaffAccounts(accounts=>({...accounts,[invite.email]:{role:invite.role,name,profile:accountProfile(fields),user_uuid:crypto.randomUUID(),salt,passwordDigest,recovery:recoveryHashes}}));
     setStaffInvitations(items=>Object.fromEntries(Object.entries(items).filter(([,item])=>item.email!==invite.email)));
     log("Created staff account",name,invite.role,name);
     setRole(invite.role);
@@ -503,14 +537,19 @@ function Shell() {
     if(id==="264:872"){requestSignOut();return;}
     if(id==="264:78"){setModal("account-recovery");return;}
     if(id==="264:1667"){setNotice("The class inbox is unavailable in this preview.");return;}
-    if(modules.has(id)){setNotice("This study module file has yet to be added.");return;}
+    if(id==="264:813" && !demo){setUtility("Email Verification");return;}
+    if(demo && demoStudentModules.has(id)){setDemoModule(demoHandout(demoStudentModules.get(id)));setUtility("demo-module");return;}
     if(id==="264:432"||id==="264:1982"){
       const code=document.querySelector('[aria-label="Class code"]')?.value.trim();
       if(!code){setNotice("Enter a class code first.");return;}
-      if(actor || code.toUpperCase()!=="PRECAL-101") {
-        if(!joinWithCode(code)){setNotice("Enter a valid, active classroom code.");return;}
-        setNotice("Joined "+classTitle(catalog[accessCodes[code.toUpperCase()].subject])+".");
-        if(page!==CLASSES){setArchived(false);setPage(CLASSES);window.scrollTo(0,0);}
+      if(!demo || code.toUpperCase()!=="PRECAL-101") {
+        const access=joinWithCode(code);
+        if(!access){setNotice("Enter a valid class code or active session PIN.");return;}
+        setActiveStudentClass(access.subject);
+        setNotice("Joined "+classTitle(catalog[access.subject])+".");
+        setArchived(false);
+        setPage(CLASSES);
+        window.scrollTo(0,0);
         return;
       }
     }
@@ -524,12 +563,12 @@ function Shell() {
     if(id==="264:1461"&&!confirmed){setNotice("Confirm that you reviewed your answers before submitting.");return;}
     if(id==="264:1461"){submitExam(Date.now()>=deadline);return;}
     if(id==="264:1006"){
-      if(!studentClasses.includes(0) || classLifecycle(catalog[0])!=="Active"){setNotice("Join the class to access this examination.");return;}
+      if(!demo || !studentClasses.includes(0) || classLifecycle(catalog[0])!=="Active"){setNotice("Join the class to access this examination.");return;}
       if(examResult){navigate(EXAM_RESULT);return;}
-      if(document.querySelector('[aria-label="Exam code"]')?.value.trim().toUpperCase()!=="MIDTERM-DIT34"){
-        setNotice("Enter the demo examination code shown above.");return;
+      if(Date.now()>=demoEnd || document.querySelector('[aria-label="Examination PIN"]')?.value.trim()!==demoPin){
+        setNotice("Enter the demo examination PIN shown above.");return;
       }
-      if(!deadline){setSeconds(1200);setDeadline(Date.now()+20*60*1000);}
+      if(!deadline){setSeconds(1200);setDeadline(Math.min(demoEnd,Date.now()+20*60*1000));}
       navigate(EXAM);return;
     }
     if(id==="264:1932"){setArchived(true);navigate("264:1948");return;}
@@ -555,7 +594,7 @@ function Shell() {
     const passwordDigest=await staffPasswordDigest(fields.password,salt);
     const recoveryHashes=await Promise.all(recovery.map(async ({question,answer})=>({question,digest:await staffPasswordDigest(normalizeRecovery(answer),salt)})));
     const name=profileName(fields);
-    setStaffAccounts(items=>({...items,[email]:{name,profile:accountProfile(fields),role:"Student",salt,passwordDigest,recovery:recoveryHashes}}));
+    setStaffAccounts(items=>({...items,[email]:{name,profile:accountProfile(fields),role:"Student",user_uuid:crypto.randomUUID(),salt,passwordDigest,recovery:recoveryHashes}}));
     log("Created student account",name,"Student",name);
     setSignupDetails({name,username:email});
     navigate(ACCOUNT_CREATED);
@@ -574,31 +613,89 @@ function Shell() {
     return Boolean(account && await staffPasswordDigest(password,account.salt)===account.passwordDigest);
   }
   function finishAssessment(result) {
-    setSync(previous=>({...previous,pending:previous.pending+1}));
-    setResults(items=>({...items,[studentKey]:{...items[studentKey],[attempt.id]:result}}));
+    setResults(items=>({...items,[studentKey]:{...items[studentKey],[attempt.id]:{...result,submittedAt:Date.now()}}}));
+    clearAttempt();
     log("Submitted assessment",attempt.title);
-    setAttempt(null);
     setUtility(null);
   }
+  function clearAttempt() {
+    if(attempt)setInProgress(items=>({...items,[attempt.id]:(items[attempt.id] || []).filter(key=>key!==studentKey)}));
+    setAttempt(null);
+  }
+  function openAssessment(item) {
+    setAssessmentAccess(item);
+    setUtility("assessment-access");
+  }
+  function startAssessment(item,pin) {
+    const now=Date.now();
+    const access=accessCodes[pin];
+    const makeupEnd=makeupWindows[studentKey]?.[item.subject] || 0;
+    const closing=assessmentClosing(item,makeupEnd);
+    const validPin=/^\d{4}$/.test(pin) && access?.kind==="pin" && access.subject===item.subject && now>=access.start && now<access.end;
+    if((now>=makeupEnd && !validPin) || now<scheduleTime(item.start) || now>=closing || !studentClasses.includes(item.subject) ||
+      classLifecycle(catalog[item.subject])!=="Active" || results[studentKey]?.[item.id])return false;
+    setAttempt({...item,closing});
+    setInProgress(items=>({...items,[item.id]:[...new Set([...(items[item.id] || []),studentKey])]}));
+    setUtility("assessment");
+    return true;
+  }
+  function updateAccount(changes,action) {
+    setStaffAccounts(items=>({...items,[actor]:{...items[actor],...changes,is_synced:0}}));
+    log(action);
+  }
   const signedInAccount=staffAccounts[actor];
+  const studentProfile=signedInAccount?.profile;
+  const profileDetails=studentProfile ? <PortalDetails rows={[
+    ["First name",studentProfile.first],["Middle initial",studentProfile.middle],["Last name",studentProfile.last],["Suffix",studentProfile.suffix],
+    ["Gender",studentProfile.sex],["Date of birth",studentProfile.birthdate],[gmailPattern.test(actor) ? "Gmail address" : "Email address",actor],["Account role",signedInAccount.role],
+    ["Account status",signedInAccount.suspended ? "Suspended" : "Active"],["System UUID",signedInAccount.user_uuid]
+  ].map(([label,value])=>[label,value || "—"])}/> : null;
   const studentAccount=signedInAccount?.role==="Student" ? {name:signedInAccount.name,birthdate:signedInAccount.profile?.birthdate,emailVerified:signedInAccount.emailVerified,email:actor} : null;
-  const schoolwork=page===CLASSES ? <StudentSchoolwork catalog={catalog}
-    memberships={studentAccount ? studentClasses : studentClasses.filter(index=>index!==0 ||
-      assessments.some(item=>item.subject===index && item.state==="Published") ||
-      materials.some(item=>item.subject===index && item.visible && item.files?.length))}
-    assessments={assessments} materials={materials} makeup={makeupWindows[studentKey] || {}}
-    results={results[studentKey] || {}} clock={clock} showEmpty={Boolean(studentAccount)} onStart={item=>{
-      const now=Date.now();
-      const closing=Math.max(scheduleTime(item.end),makeupWindows[studentKey]?.[item.subject] || 0);
-      if(now>=scheduleTime(item.start) && now<closing && classLifecycle(catalog[item.subject])==="Active"){
-        setAttempt({...item,closing});
-        setUtility("assessment");
-      }
-    }}/> : null;
-  const enrolledCount=studentClasses.filter(index=>["Active","Archived"].includes(classLifecycle(catalog[index],clock))).length;
-  const context={page,action,openNotifications:()=>navigate("264:1612"),role,signIn,signupDetails,completeSignup,studentAccount,schoolwork,enrolledCount,openReport:()=>setUtility("issue"),verifyStudentEmail:()=>setUtility("verify-email"),
-    openStaffWorkspace:()=>{setActor("");if(role==="Student")navigate(HOME);else openStaffWorkspace();},
-    openStaffInvite:()=>navigate(STAFF_SETUP),openStaffAccess:()=>setModal("staff"),goHome:()=>navigate(HOME),seconds,answer,flag,confirmed,examResult,cleared,unread,filter,worksheets,setWorksheets};
+  const activeClasses=studentClasses.filter(index=>classLifecycle(catalog[index],clock)==="Active");
+  const archivedClasses=studentClasses.filter(index=>classLifecycle(catalog[index],clock)==="Archived");
+  const selectedClasses=activeClasses.includes(activeStudentClass) ? [activeStudentClass] : activeClasses;
+  const currentClass=activeClasses.find(index=>Object.values(accessCodes).some(code=>code.kind==="pin" && code.subject===index && clock>=code.start && clock<code.end) ||
+    assessments.some(item=>item.subject===index && item.state==="Published" && clock>=scheduleTime(item.start) && clock<assessmentClosing(item)));
+  const submissions=results[studentKey] || {};
+  const submittedAssessments=assessments.filter(item=>submissions[item.id]).sort((a,b)=>submissions[b.id].submittedAt-submissions[a.id].submittedAt);
+  const workProps={catalog,assessments,materials,results:submissions,makeup:makeupWindows[studentKey] || {},clock,onOpen:openAssessment,attempt};
+  const classRows=(indices,empty)=>indices.length ? <div className="student-class-list">{indices.map(index=><div className="student-work-item" key={catalog[index][3]}>
+    <h3>{classTitle(catalog[index])}</h3>
+    <p>{[catalog[index][5].grade,catalog[index][5].strand,catalog[index][5].faculty].filter(Boolean).join(" · ")}</p>
+    <AdminButton tone="plain" aria-expanded={activeStudentClass===index} onClick={()=>setActiveStudentClass(activeStudentClass===index ? null : index)}>View class</AdminButton>
+    {activeStudentClass===index && <StudentSchoolwork {...workProps} classes={[index]}/>}
+  </div>)}</div> : <EmptyState kind={empty}/>;
+  const latestResult=<AdminCard className="student-work-panel"><AdminLabel>Scores</AdminLabel><h2>Latest Result</h2>
+    {submittedAssessments.length ? <><h3>{submittedAssessments[0].title}</h3><AdminButton tone="plain" onClick={()=>openAssessment(submittedAssessments[0])}>View Score</AdminButton></> : <EmptyState kind="results"/>}
+  </AdminCard>;
+  const dashboard=<div className="student-revision-stack">
+    <AdminCard className="student-work-panel"><AdminLabel>My learning</AdminLabel><h2>Current Class</h2>
+      {currentClass===undefined ? <EmptyState kind="current"/> : <h3>{classTitle(catalog[currentClass])}</h3>}
+      <AdminButton tone="plain" onClick={()=>{setArchived(false);setActiveStudentClass(currentClass ?? null);setPage(CLASSES);window.scrollTo(0,0);}}>View classes or enter PIN</AdminButton>
+    </AdminCard>
+    <StudentSchoolwork {...workProps} classes={selectedClasses}/>
+    {latestResult}
+  </div>;
+  const schoolwork=page===CLASSES ? demo ? <StudentSchoolwork {...workProps} classes={activeClasses}/> : classRows(activeClasses,"enrolled") : null;
+  const sampleAssessment=demo && activeClasses.includes(0) ? <article className="student-work-item">
+    <h3>Midterm Examination</h3>
+    <p>Midterm Exam · 20 mins · 1 question · 1 pt</p>
+    <div className="material-actions">
+      <p>Closes {timestamp(demoEnd)} PHT</p>
+      <span className="admin-pill">{examResult ? "Submitted" : deadline ? "In Progress" : clock>=demoEnd ? "Closed" : "Not Started"}</span>
+    </div>
+    <AdminButton tone={examResult ? "plain" : "primary"} disabled={!examResult && clock>=demoEnd}
+      onClick={()=>navigate(examResult ? EXAM_RESULT : deadline ? EXAM : "264:916")}>
+      {examResult ? "View Score" : deadline ? "Resume examination" : "View instructions"}
+    </AdminButton>
+  </article> : null;
+  const taskBoard=<StudentSchoolwork {...workProps} classes={[...activeClasses,...archivedClasses]} reading={false} sampleAssessment={sampleAssessment}/>;
+  const context={page,action,openNotifications:()=>navigate("264:1612"),role,signIn,signupDetails,completeSignup,studentAccount,schoolwork,demo,demoEnd,
+    validateEmail:address=>acceptsAccountEmail(role,address,staffAccounts[address.toLowerCase()]),
+    archivedClasses:classRows(archivedClasses,"archived"),archivedCount:archivedClasses.length,enrolledCount:activeClasses.length,dashboard,taskBoard,profileDetails,
+    openAccountSettings:kind=>setUtility(kind),openReport:()=>setUtility("issue"),
+    openStaffWorkspace:()=>{setDemo(true);setActor("");if(role==="Student")navigate(HOME);else openStaffWorkspace();},
+    openStaffInvite:()=>navigate(STAFF_SETUP),openStaffAccess:()=>setModal("staff"),goHome:()=>navigate(HOME),seconds,answer,flag,confirmed,examResult,cleared,unread:demo ? unread : 0,filter,worksheets,setWorksheets};
   function requestSignOut() {
     setConfirmSignOut(true);
   }
@@ -621,7 +718,11 @@ function Shell() {
     setStaffSession(null);
     setActor("");
     setUtility(null);
-    setAttempt(null);
+    clearAttempt();
+    setAssessmentAccess(null);
+    setActiveStudentClass(null);
+    setDemo(false);
+    setArchived(false);
     setSignupDetails(null);
     setRole("Student");
     navigate(START);
@@ -671,32 +772,32 @@ function Shell() {
 
   return <>
     {staffSession==="Admin" ? <AdminPortal sync={sync} onSyncPending={syncPendingRecords} onRequestLogout={requestSignOut}
-      catalog={catalog} setCatalog={setCatalog} assessments={assessments} setAssessments={setAssessments}
+      demo={demo} catalog={catalog} setCatalog={setCatalog} assessments={assessments} setAssessments={setAssessments}
+      memberships={memberships} accessCodes={accessCodes} clock={clock} inProgress={inProgress}
       materials={materials} setMaterials={setMaterials} results={results} accounts={staffAccounts} facultyName={staffAccounts[actor]?.name || "Demo faculty"}
       issue={()=>setUtility("issue")} log={log} issueCode={issueCode}
-      account={staffAccounts[actor]} email={actor} verifyActor={verifyActor} updateAccount={(changes,action)=>{
-        setStaffAccounts(items=>({...items,[actor]:{...items[actor],...changes,is_synced:0}}));
-        setSync(previous=>({...previous,pending:previous.pending+(staffAccounts[actor].is_synced===0 ? 0 : 1)}));
-        log(action);
-      }}/> :
+      account={signedInAccount} email={actor} verifyActor={verifyActor} updateAccount={updateAccount}/> :
       staffSession==="Superadmin" ? <SuperadminPortal sync={sync} syncHistory={syncHistory} onSyncPending={syncPendingRecords}
         onCreateInvite={createStaffInvite} onRequestLogout={requestSignOut}
-        governance={{catalog,setCatalog,memberships,accounts:staffAccounts,setAccounts:setStaffAccounts,reports,setReports,logs,log,clock,actor,verifyActor,materials,backupSnapshots,previewBackup}}/> : studentPortal}
+        governance={{catalog,setCatalog,memberships,accounts:staffAccounts,setAccounts:setStaffAccounts,reports,setReports,logs,log,clock,actor,verifyActor,updateAccount,materials,backupSnapshots,previewBackup}}/> : studentPortal}
     <dialog className={`admin-dialog spec-utility${utility==="issue" ? " report-dialog" : ""}`} ref={utilityDialog}
       aria-labelledby={utility==="issue" ? "issue-title" : undefined}
-      aria-label={utility==="assessment" ? "Assessment attempt" : utility==="verify-email" ? "Verify your email" : undefined} onCancel={event=>{
+      aria-label={utility==="assessment" ? "Assessment attempt" : utility==="assessment-access" ? "Assessment information" : utility==="demo-module" ? "Study module" : utility || undefined} onCancel={event=>{
       if(attempt)event.preventDefault();
       else setUtility(null);
     }}>
-      {utility==="verify-email" && <section className="spec-form">
-        <h2>Verify your email</h2>
-        <PreviewEmailCode email={actor} onVerified={()=>{
-          setStaffAccounts(items=>({...items,[actor]:{...items[actor],emailVerified:true}}));
-          log("Verified email",actor);
-          setUtility(null);
-          setNotice("Email verified.");
-        }}/>
-        <AdminButton onClick={()=>setUtility(null)}>Close</AdminButton>
+      {accountSettings.some(([kind])=>kind===utility) && <section className="spec-form">
+        <h2>{utility}</h2>
+        <AccountSettings key={utility} kind={utility} account={signedInAccount} email={actor} verify={verifyActor} onSave={changes=>{
+          updateAccount(changes,utility);setUtility(null);setNotice("Account settings updated.");
+        }} onClose={()=>setUtility(null)}/>
+      </section>}
+      {utility==="assessment-access" && assessmentAccess && <AssessmentAccess item={assessmentAccess} result={submissions[assessmentAccess.id]}
+        hasMakeup={(makeupWindows[studentKey]?.[assessmentAccess.subject] || 0)>clock}
+        onStart={pin=>startAssessment(assessmentAccess,pin)} onClose={()=>setUtility(null)}/>}
+      {utility==="demo-module" && demoModule && <section className="spec-form">
+        <h2>{demoModule.name.slice(0,-4)}</h2><MaterialViewer key={demoModule.name} file={demoModule} defaultOpen/>
+        <div className="admin-buttons"><AdminButton tone="plain" onClick={()=>setUtility(null)}>Close</AdminButton></div>
       </section>}
       {utility==="issue" && <IssueForm onClose={()=>setUtility(null)} onSubmit={submitIssue}/>}
       {utility==="assessment" && attempt && <AssessmentAttempt key={attempt.id} assessment={attempt} onComplete={finishAssessment}/>}

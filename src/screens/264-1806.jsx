@@ -4,11 +4,51 @@ const imgBell = "./assets/19990b89-3011-4186-8ab0-8b98d2a172de.svg";
 
 export default function ManageSecurityQuestions() {
   return (
-    <div className="screen-264-1806-manage-security-questions" data-node-id="264:1806" data-name="Manage Security Questions">
-      <div className="screen-264-1806-content-card" data-node-id="264:1807" data-name="Content card">
-        <a className="screen-264-1806-back-to-profile" data-node-id="264:1808" data-name="‹  Back to Profile">
-          <p className="screen-264-1806-p" data-node-id="264:1809">{`‹  Back to Profile`}</p>
+    <div className="screen-264-1806-manage-security-questions profile-detail" data-node-id="264:1806" data-name="Manage Security Questions">
+      <div className="screen-264-1806-header" data-node-id="264:1843" data-name="Header">
+        <div className="screen-264-1806-container" data-node-id="264:1844" data-name="Container">
+          <div aria-hidden className="screen-264-1806-div" />
+          <div className="screen-264-1806-div-2" data-node-id="264:1845">
+            <div className="screen-264-1806-div-3">
+              <img alt="" className="screen-264-1806-img" src={imgEllipse1} />
+            </div>
+          </div>
+          <p className="screen-264-1806-p-7" data-node-id="264:1846">
+            Hub Connected
+          </p>
+          <div className="screen-264-1806-div-4" />
+        </div>
+        <div className="screen-264-1806-name-n-header" data-node-id="264:1847" data-name="name n header">
+          <p className="screen-264-1806-p-8" data-node-id="264:1848">
+            Student Portal
+          </p>
+          <p className="screen-264-1806-p-9" data-node-id="264:1849">
+            Profile
+          </p>
+        </div>
+        <div className="screen-264-1806-dark-simplified-w-bg" data-node-id="264:1850" data-name="dark simplified w/ bg">
+          <div aria-hidden className="screen-264-1806-div-5" />
+          <div className="screen-264-1806-emerald-surface" data-node-id="264:1851" data-name="Emerald surface">
+            <div aria-hidden className="screen-264-1806-div-6" />
+            <div className="screen-264-1806-div-7" />
+          </div>
+          <div className="screen-264-1806-div-8" data-node-id="264:1852">
+            <img alt="" className="screen-264-1806-img-2" src={imgGroup17} />
+          </div>
+          <div className="screen-264-1806-div-9" />
+        </div>
+        <a className="screen-264-1806-notification-button" data-node-id="264:1860" data-name="Notification Button">
+          <div aria-hidden className="screen-264-1806-div-10" />
+          <div className="screen-264-1806-bell" data-node-id="264:1861" data-name="bell">
+            <img alt="" className="screen-264-1806-img-2" src={imgBell} />
+          </div>
+          <div className="screen-264-1806-div-4" />
         </a>
+      </div>
+      <button type="button" className="portal-back-link" data-node-id="264:1808">
+        <span className="portal-chevron" aria-hidden="true"/>Back to Profile
+      </button>
+      <div className="screen-264-1806-content-card" data-node-id="264:1807" data-name="Content card">
         <p className="screen-264-1806-p-2" data-node-id="264:1810">
           PROFILE
         </p>
@@ -93,46 +133,6 @@ export default function ManageSecurityQuestions() {
             Save security questions
           </p>
         </button>
-      </div>
-      <div className="screen-264-1806-header" data-node-id="264:1843" data-name="Header">
-        <div className="screen-264-1806-container" data-node-id="264:1844" data-name="Container">
-          <div aria-hidden className="screen-264-1806-div" />
-          <div className="screen-264-1806-div-2" data-node-id="264:1845">
-            <div className="screen-264-1806-div-3">
-              <img alt="" className="screen-264-1806-img" src={imgEllipse1} />
-            </div>
-          </div>
-          <p className="screen-264-1806-p-7" data-node-id="264:1846">
-            Hub Connected
-          </p>
-          <div className="screen-264-1806-div-4" />
-        </div>
-        <div className="screen-264-1806-name-n-header" data-node-id="264:1847" data-name="name n header">
-          <p className="screen-264-1806-p-8" data-node-id="264:1848">
-            Student Portal
-          </p>
-          <p className="screen-264-1806-p-9" data-node-id="264:1849">
-            Profile
-          </p>
-        </div>
-        <div className="screen-264-1806-dark-simplified-w-bg" data-node-id="264:1850" data-name="dark simplified w/ bg">
-          <div aria-hidden className="screen-264-1806-div-5" />
-          <div className="screen-264-1806-emerald-surface" data-node-id="264:1851" data-name="Emerald surface">
-            <div aria-hidden className="screen-264-1806-div-6" />
-            <div className="screen-264-1806-div-7" />
-          </div>
-          <div className="screen-264-1806-div-8" data-node-id="264:1852">
-            <img alt="" className="screen-264-1806-img-2" src={imgGroup17} />
-          </div>
-          <div className="screen-264-1806-div-9" />
-        </div>
-        <a className="screen-264-1806-notification-button" data-node-id="264:1860" data-name="Notification Button">
-          <div aria-hidden className="screen-264-1806-div-10" />
-          <div className="screen-264-1806-bell" data-node-id="264:1861" data-name="bell">
-            <img alt="" className="screen-264-1806-img-2" src={imgBell} />
-          </div>
-          <div className="screen-264-1806-div-4" />
-        </a>
       </div>
     </div>
   );

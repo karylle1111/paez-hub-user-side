@@ -2,6 +2,7 @@ const fs = require("node:fs");
 const http = require("node:http");
 const path = require("node:path");
 const vm = require("node:vm");
+const { createHash } = require("node:crypto");
 const { compileTailwind } = require("./tailwind-compiler.cjs");
 
 const root = __dirname;
@@ -22,6 +23,13 @@ const liveReload = `
     events.addEventListener("reload", () => location.reload());
   })();
 `;
+const registerWorker = `
+  if ("serviceWorker" in navigator) {
+    window.addEventListener("load", () => {
+      navigator.serviceWorker.register("/service-worker.js").catch(error => console.warn("PAEZ Hub offline setup failed:", error));
+    });
+  }
+`;
 
 function compile() {
   const frames = JSON.parse(read("src/frames.json"));
@@ -41,7 +49,7 @@ function compile() {
   const source = read("src/design-data.js") + "\nconst SCREENS = {\n" +
     components.join(",\n") + "\n};\n" + transform(read("src/admin.jsx")) + "\n" +
     transform(read("src/superadmin.jsx")) + "\n" +
-    transform(read("src/requirements.jsx")) + "\n" + transform(read("src/portal.jsx")) + liveReload;
+    transform(read("src/requirements.jsx")) + "\n" + transform(read("src/portal.jsx")) + liveReload + registerWorker;
   new vm.Script(source);
   return source;
 }
@@ -50,7 +58,10 @@ const contentTypes = {
   ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8",
   ".svg": "image/svg+xml", ".png": "image/png", ".jpg": "image/jpeg",
   ".jpeg": "image/jpeg", ".woff2": "font/woff2",
+  ".webmanifest": "application/manifest+json",
 };
+const files = ["/", "/index.html", "/app.js", "/tailwind.css", "/manifest.webmanifest", "/vendor/react.js", "/vendor/react-dom.js",
+  ...fs.readdirSync(path.join(root,"assets")).filter(name=>/^[a-zA-Z0-9_.-]+$/.test(name)).map(name=>"/assets/"+name)];
 const clients = new Set();
 let bundle;
 let compileError;
@@ -128,9 +139,23 @@ const server = http.createServer((request, response) => {
     response.end(message);
     return;
   }
+  if (pathname === "/service-worker.js") {
+    if(!bundle || !css || compileError || cssError) {
+      response.writeHead(503).end("PAEZ Hub build unavailable.");
+      return;
+    }
+    const worker=read("service-worker.js");
+    const version=createHash("sha256").update(bundle).update(css).update(worker);
+    for(const file of files.filter(file=>file!=="/" && file!=="/app.js" && file!=="/tailwind.css")) {
+      version.update(fs.readFileSync(path.join(root,file.slice(1))));
+    }
+    response.writeHead(200,{"Content-Type":contentTypes[".js"],"Cache-Control":"no-cache"});
+    response.end("const buildVersion = "+JSON.stringify(version.digest("hex"))+";\nconst appFiles = "+JSON.stringify(files)+";\n"+worker);
+    return;
+  }
   const file = pathname === "/" || pathname === "/index.html"
     ? "index.html"
-    : /^\/(assets|vendor)\/[a-zA-Z0-9_.-]+$/.test(pathname) ? pathname.slice(1) : null;
+    : pathname === "/manifest.webmanifest" || /^\/(assets|vendor)\/[a-zA-Z0-9_.-]+$/.test(pathname) ? pathname.slice(1) : null;
   if (!file) {
     response.writeHead(404).end("Not found");
     return;

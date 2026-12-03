@@ -46,7 +46,8 @@ function EdgeHubSnapshot({sync,onSyncPending}) {
       <p>{sync.lastSyncedAt ? timestamp(sync.lastSyncedAt)+" PHT" : "No completed sync in this preview"}</p>
     </div></section>
     <AdminCard><h2>Last sync batch</h2>
-      {sync.batch ? <p>{sync.batch.submissions} submissions, {sync.batch.auditLogs} audit logs, and {sync.batch.profiles} account updates</p> : <p>No batch recorded.</p>}
+      {sync.batch && <p>{sync.batch.submissions} submissions, {sync.batch.auditLogs} audit logs, and {sync.batch.profiles} account updates</p>}
+      {!sync.pending && !sync.failed && <EmptyState kind="sync"/>}
       <p>{sync.batch?.failed ?? 0} failed in the last completed batch</p>
       {localEdge && <><p>{sync.pending} records in the local preview queue</p>
         <AdminButton tone="primary" disabled={!sync.pending && !sync.failed} onClick={onSyncPending}>{sync.failed ? "Sync now and retry failures" : "Sync now"}</AdminButton>
@@ -96,21 +97,21 @@ function SuperadminOverview({sync,syncHistory,governance,onNavigate}) {
       <AdminCard className="superadmin-chart">
         <h2>Sync activity</h2>
         <p>Recent pending record counts in this preview</p>
-        {syncHistory.length ? <ol className="superadmin-queue-chart" aria-label="Sync queue samples in chronological order">
+        {syncHistory.some(sample=>sample.pending) || sync.failed ? <ol className="superadmin-queue-chart" aria-label="Sync queue samples in chronological order">
           {syncHistory.map(({time,pending},index)=><li key={time+"-"+index}>
-            <span className="superadmin-queue-track" aria-hidden="true"><span style={{"--queue-height":pending/peak*100+"%"}}/></span>
+            <span className="superadmin-queue-track" aria-hidden="true"><progress value={pending} max={peak}/></span>
             <strong>{pending}</strong>
             <time dateTime={new Date(time).toISOString()} title={timestamp(time)+" PHT"}>
               {new Intl.DateTimeFormat("en-PH",{hour:"2-digit",minute:"2-digit",hour12:false,timeZone:"Asia/Manila"}).format(time)}
             </time>
           </li>)}
-        </ol> : <p>Queue history will appear after the first sample.</p>}
+        </ol> : <EmptyState kind="sync"/>}
       </AdminCard>
       <AdminCard className="superadmin-storage">
         <h2>Storage &amp; backups</h2>
         <p>{backup ? "Last backup · "+timestamp(backup.time)+" PHT" : "Awaiting first backup"}</p>
         {backup && <p>{backup.count} records included</p>}
-        <AdminButton tone="soft" onClick={()=>onNavigate("Cloud & Storage")}>View storage and backups</AdminButton>
+        <AdminButton tone="plain" onClick={()=>onNavigate("Cloud & Storage")}>View storage and backups</AdminButton>
       </AdminCard>
     </div>
     <ActivityLog logs={logs}/>
@@ -124,73 +125,42 @@ function SuperadminNotifications({alerts,unread,filter,onFilter,onReadAll,onClea
 }
 
 function SuperadminTabs({section,tabs,page,onNavigate}) {
-  const nav = React.useRef(null);
-  const indicator = React.useRef(null);
-
-  React.useLayoutEffect(()=>{
-    const strip = nav.current;
-    const active = strip.querySelector('[aria-current="page"]');
-    const line = indicator.current;
-    const update = ()=>{
-      line.style.width = `${active.offsetWidth}px`;
-      line.style.transform = `translateX(${active.offsetLeft}px)`;
-    };
-    update();
-    const end = active.offsetLeft + active.offsetWidth;
-    if (end > strip.scrollLeft + strip.clientWidth) strip.scrollLeft = end - strip.clientWidth;
-    if (active.offsetLeft < strip.scrollLeft) strip.scrollLeft = active.offsetLeft;
-    const observer = new ResizeObserver(update);
-    observer.observe(strip);
-    for (const button of strip.querySelectorAll("button")) observer.observe(button);
-    return ()=>observer.disconnect();
-  },[page]);
-
-  return <nav ref={nav} className="superadmin-tabs" aria-label={`${section} pages`}>
+  return <nav className="superadmin-tabs" aria-label={`${section} pages`}>
     {tabs.map(([destination,label=destination])=><button key={destination} type="button"
       aria-current={page===destination ? "page" : undefined} onClick={()=>onNavigate(destination)}>{label}</button>)}
-    <span ref={indicator} className="superadmin-tab-indicator" aria-hidden="true"/>
   </nav>;
 }
 
-function SuperadminProfile({sync,onNavigate,onRequestLogout,onInvite}) {
+function SuperadminProfile({sync,onNavigate,onRequestLogout,onInvite,onAccountSettings,account,email}) {
   return <>
     <AdminCard className="admin-profile superadmin-profile">
       <span className="admin-avatar" aria-hidden="true">SA</span>
-      <div><h2>Superadmin account</h2><p>System administration</p></div>
+      <div><h2>{account?.name || "Superadmin account"}</h2><p>{email || "System administration"}</p></div>
       <span className="admin-pill">Superadmin</span>
     </AdminCard>
-    <div className="admin-grid superadmin-profile-panels">
-      <AdminCard>
-        <AdminLabel>System status</AdminLabel>
-        <h2>Hub &amp; Sync</h2>
-        <dl className="admin-rows">
-          <div className="admin-row admin-setting"><dt>Pending records</dt><dd>{sync.pending}</dd></div>
-          <div className="admin-row admin-setting"><dt>Failed syncs</dt><dd>{sync.failed}</dd></div>
-        </dl>
-        <AdminButton tone="primary" onClick={()=>onNavigate(superadminSync)}>View synchronization</AdminButton>
+    <div className="admin-grid portal-profile-panels">
+      <ProfileInformation profile={account?.profile} email={email} role="Superadmin" status={account ? "Active" : "Demo workspace"}
+        uuid={account?.user_uuid} verified={account?.emailVerified} onVerification={()=>onAccountSettings("Email Verification")}/>
+      <div className="admin-stack">
+      <AdminCard className="portal-profile-support">
+        <PortalPanelHeading label="System status" title="Hub & Sync"/>
+        <PortalDetails rows={[["Pending records",sync.pending],["Failed syncs",sync.failed]]}/>
+        <AdminButton tone="plain" onClick={()=>onNavigate(superadminSync)}>View synchronization</AdminButton>
       </AdminCard>
       <AdminCard>
-        <AdminLabel>Security &amp; access</AdminLabel>
-        <h2>Account settings</h2>
+        <PortalPanelHeading label="Security & access" title="Account Settings"/>
         <div className="admin-rows">
-          <button className="admin-row admin-setting" type="button" onClick={()=>onNavigate("Users & Academic Structure")}>
-            <strong>Admins &amp; Permissions</strong><span>Manage access</span>
-          </button>
-          <button className="admin-row admin-setting" type="button" onClick={()=>onNavigate(superadminHome)}>
-            <strong>Activity logs</strong><span>Review activity</span>
-          </button>
-          <button className="admin-row admin-setting" type="button" aria-haspopup="dialog" onClick={onInvite}>
-            <strong>Invite staff</strong><span>Create an invite code</span>
-          </button>
+          {accountSettings.filter(([label])=>label!=="Email Verification").map(([label,hint])=><PortalSetting key={label} label={label} description={hint}
+            onClick={()=>onAccountSettings(label)} dialog/>)}
+          <PortalSetting label="Admins & Permissions" description="Manage access" onClick={()=>onNavigate("Users & Academic Structure")}/>
+          <PortalSetting label="Activity logs" description="Review activity" onClick={()=>onNavigate(superadminHome)}/>
+          <PortalSetting label="Invite staff" description="Create an invite code" onClick={onInvite} dialog/>
         </div>
-        <AdminButton tone="danger filled" aria-haspopup="dialog" onClick={onRequestLogout}>Sign out</AdminButton>
+        <div className="admin-mobile-only"><AdminButton tone="plain" aria-haspopup="dialog" onClick={onRequestLogout}>Sign out</AdminButton></div>
       </AdminCard>
+      </div>
     </div>
   </>;
-}
-
-function SuperadminModalClose({onClose,disabled}) {
-  return <button type="button" className="superadmin-modal-close" onClick={onClose} disabled={disabled}>Close <span aria-hidden="true">×</span></button>;
 }
 
 function SuperadminInvite({onCreate,onClose}) {
@@ -201,7 +171,7 @@ function SuperadminInvite({onCreate,onClose}) {
     event.preventDefault();
     const fields = new FormData(event.currentTarget);
     const email = fields.get("email").trim().toLowerCase();
-    if (!gmailPattern.test(email)) return setError("Enter an address ending in @gmail.com.");
+    if (!acceptsEmail(fields.get("role"),email)) return setError(emailDomainMessage(fields.get("role")));
     const inviteCode = onCreate(fields.get("role"),email);
     if (!inviteCode) return setError("An account already exists for that email.");
     setCode(inviteCode);
@@ -222,7 +192,7 @@ function SuperadminInvite({onCreate,onClose}) {
         {error && <p className="staff-invite-error" role="alert">{error}</p>}
       </div>
       <div className="admin-buttons"><AdminButton type="submit" tone="primary">Create invite</AdminButton>
-        <AdminButton onClick={onClose}>Cancel</AdminButton></div>
+        <AdminButton tone="plain" onClick={onClose}>Cancel</AdminButton></div>
     </form>}
   </>;
 }
@@ -335,12 +305,8 @@ function SuperadminPortal({sync,syncHistory,onSyncPending,onRequestLogout,onCrea
       </div>
     </nav>
     <main className="admin-main">
-      <header className="admin-header">
-        <span className="admin-mobile-mark"><img src="/assets/paez-mobile-mark.svg" alt=""/></span>
-        <div><p>Superadmin Portal</p><h1>{page}</h1></div>
-        <div className="admin-header-actions"><NotificationBell unread={unreadCount} current={page===superadminNotifications} onOpen={()=>navigate(superadminNotifications)}/>
-        </div>
-      </header>
+      <WorkspaceHeader portal="Superadmin Portal" title={page} unread={unreadCount}
+        current={page===superadminNotifications} onOpen={()=>navigate(superadminNotifications)}/>
       {tabs.length > 1 && <SuperadminTabs key={section} section={section} tabs={tabs} page={page} onNavigate={navigate}/>}
       <div key={page} className="portal-page-content">
       {page===superadminHome ? <SuperadminOverview sync={sync} syncHistory={syncHistory} governance={governance} onNavigate={navigate}/> :
@@ -351,7 +317,8 @@ function SuperadminPortal({sync,syncHistory,onSyncPending,onRequestLogout,onCrea
           backup={governance.backupSnapshots[page]} onBackup={()=>governance.previewBackup(page)}/> :
         page==="Support triage" ? <SupportDesk {...governance}/> :
         page===superadminProfile ? <SuperadminProfile sync={sync} onNavigate={navigate} onRequestLogout={onRequestLogout}
-          onInvite={()=>setPanel("Invite staff")}/> :
+          onInvite={()=>setPanel("Invite staff")} account={governance.accounts[governance.actor]} email={governance.actor}
+          onAccountSettings={setPanel}/> :
         page===superadminNotifications ? <SuperadminNotifications alerts={alerts} unread={unread} filter={filter}
           onFilter={setFilter} onReadAll={()=>setUnread([])} onClear={()=>setPanel("Clear notifications")}
           onOpen={alert=>{setUnread(items=>items.filter(id=>id!==alert.id));navigate(alert.destination);}}/> : null}
@@ -360,8 +327,11 @@ function SuperadminPortal({sync,syncHistory,onSyncPending,onRequestLogout,onCrea
     <dialog ref={dialog} className="admin-dialog superadmin-modal"
       aria-labelledby="superadmin-dialog-title"
       onCancel={close}>
-      {panel && <SuperadminModalClose onClose={close}/>}
-      {panel==="Invite staff" ? <SuperadminInvite onCreate={onCreateInvite} onClose={close}/> :
+      {accountSettings.some(([kind])=>kind===panel) ? <>
+        <h2 id="superadmin-dialog-title">{panel}</h2>
+        <AccountSettings key={panel} kind={panel} account={governance.accounts[governance.actor]} email={governance.actor} verify={governance.verifyActor}
+          onSave={changes=>{governance.updateAccount(changes,panel);close();}} onClose={close}/>
+      </> : panel==="Invite staff" ? <SuperadminInvite onCreate={onCreateInvite} onClose={close}/> :
         panel===superadminMorePanel ? <>
         <h2 id="superadmin-dialog-title">More sections</h2>
         <div className="superadmin-modal-card superadmin-more-links">
@@ -376,7 +346,7 @@ function SuperadminPortal({sync,syncHistory,onSyncPending,onRequestLogout,onCrea
         <div className="superadmin-modal-card">This clears the notification list in this preview.</div>
         <div className="admin-buttons">
           <AdminButton tone="primary" onClick={()=>{setCleared(true);setUnread([]);close();}}>Clear all</AdminButton>
-          <AdminButton onClick={close}>Cancel</AdminButton>
+          <AdminButton tone="plain" onClick={close}>Cancel</AdminButton>
         </div>
       </>}
     </dialog>

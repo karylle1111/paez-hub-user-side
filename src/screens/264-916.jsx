@@ -196,7 +196,7 @@ export default function MidtermExaminationInstructionsPolished() {
           </p>
           <div className="screen-264-916-form-field" data-node-id="264:996" data-name="Form field">
             <p className="screen-264-916-p-17" data-node-id="264:997">
-              Examination code
+              Examination PIN
             </p>
             <div className="screen-264-916-input-value" data-node-id="264:998" data-name="Input value">
               <div aria-hidden className="screen-264-916-div-12" />
@@ -204,7 +204,7 @@ export default function MidtermExaminationInstructionsPolished() {
                 <img alt="" className="screen-264-916-img-2" src={imgKeyRound} />
               </div>
               <p className="screen-264-916-p-18" data-node-id="264:1001">
-                MIDTERM-DIT34
+                Enter 4-digit PIN
               </p>
               <div className="screen-264-916-div-11" />
             </div>
@@ -214,7 +214,7 @@ export default function MidtermExaminationInstructionsPolished() {
               <img alt="" className="screen-264-916-img-2" src={imgCircleCheck} />
             </div>
             <p className="screen-264-916-p-19" data-node-id="264:1005">
-              Code accepted · Ready to start
+              Enter the PIN shown here to try the demo.
             </p>
           </div>
           <a className="screen-264-916-action-button" data-node-id="264:1006" data-name="Action button">

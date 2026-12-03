@@ -8,7 +8,6 @@ const imgIcon3 = "./assets/a0a35ee9-c2cf-47bf-9624-5565e2782b3d.svg";
 const imgIcon4 = "./assets/5720e9c1-68e2-4f88-b7e3-a144797f7fde.svg";
 const imgIcon5 = "./assets/66ff6642-28b1-4acc-b755-ab7b8d6b8c70.svg";
 const imgIcon6 = "./assets/15abd8c5-c55d-4bd7-9894-b9f183971365.svg";
-const imgIcon7 = "./assets/c6a27d80-b5cb-4da9-860c-9b61bafaf8dc.svg";
 const imgIcon8 = "./assets/b959197f-ea1e-465e-bdbf-973639e0ead4.svg";
 const imgIcon9 = "./assets/052b3c02-6362-4bc1-b69c-70b83221ca35.svg";
 const imgIcon10 = "./assets/c9b3c724-5891-4bf2-9fe4-0644a9317e62.svg";
@@ -16,6 +15,7 @@ const imgIcon11 = "./assets/95a79d80-ebeb-4ce9-ac82-bcd249c0cc97.svg";
 const imgIcon12 = "./assets/b2f23acb-b519-4dd5-bf25-a34c4b2adaec.svg";
 
 export default function ProfilePagePolished() {
+  const {openReport,action}=React.useContext(State);
   return (
     <div className="screen-264-764-profile-page-polished" data-node-id="264:764" data-name="profile page · Polished">
       <div className="screen-264-764-main-content" data-node-id="264:765" data-name="Main Content">
@@ -239,16 +239,7 @@ export default function ProfilePagePolished() {
                   </a>
                 </div>
               </div>
-              <div className="screen-264-764-button-margin" data-node-id="264:871" data-name="Button:margin">
-                <button type="button" aria-haspopup="dialog" className="screen-264-764-button-5" data-node-id="264:872" data-name="Button">
-                  <span className="screen-264-764-icon-6" data-node-id="264:873" data-name="Icon">
-                    <img alt="" className="screen-264-764-img-2" src={imgIcon7} />
-                  </span>
-                  <span className="screen-264-764-p-16" data-node-id="264:875">
-                    Sign out
-                  </span>
-                </button>
-              </div>
+              <ProfileActionButtons onReport={openReport} onSignOut={()=>action("264:872")}/>
             </div>
             <div className="screen-264-764-overview" data-node-id="264:876" data-name="overview">
               <div className="screen-264-764-container-7" data-node-id="264:877" data-name="Container">

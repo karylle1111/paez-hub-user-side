@@ -5,7 +5,7 @@ const imgIcon1 = "./assets/5b34b89e-1905-4186-8f16-f5a03c1f8d3e.svg";
 const imgIcon2 = "./assets/11103be9-72f5-4637-b82f-fd9c0a988551.svg";
 
 export default function LoginPagePolished() {
-  const {role, openStaffAccess, signIn, openStaffInvite, openStaffWorkspace} = React.useContext(State);
+  const {role, openStaffAccess, signIn, openStaffInvite, openStaffWorkspace, validateEmail} = React.useContext(State);
   const [errors, setErrors] = React.useState({});
   const [busy, setBusy] = React.useState(false);
   const [showPassword,setShowPassword] = React.useState(false);
@@ -18,7 +18,7 @@ export default function LoginPagePolished() {
     const username = form.elements.username.value.trim();
     const password = form.elements.password.value;
     const nextErrors = {};
-    if (!gmailPattern.test(username)) nextErrors.username = "Enter an address ending in @gmail.com.";
+    if (!validateEmail(username)) nextErrors.username = emailDomainMessage(role);
     if (!password.trim()) nextErrors.password = "Enter your password.";
     setErrors(nextErrors);
     const firstInvalid = Object.keys(nextErrors)[0];
@@ -88,11 +88,11 @@ export default function LoginPagePolished() {
               </div>
             </div>
             <div className="screen-264-16-form-margin" data-node-id="264:50" data-name="Form:margin">
-              <form className="screen-264-16-form" data-node-id="264:51" data-name="Form" noValidate onSubmit={submit}>
+              <form className="screen-264-16-form" data-node-id="264:51" data-name="Form" aria-busy={busy} noValidate onSubmit={submit}>
                 <div className="screen-264-16-label" data-node-id="264:52" data-name="Label">
                   <div className="screen-264-16-text" data-node-id="264:53" data-name="Text">
                     <label htmlFor="sign-in-username" className="screen-264-16-p-6" data-node-id="264:54">
-                      Gmail address
+                      {emailLabel(role)}
                     </label>
                   </div>
                   <div className="screen-264-16-container-3" data-node-id="264:55" data-name="Container">
@@ -102,7 +102,7 @@ export default function LoginPagePolished() {
                     </div>
                     <div className="screen-264-16-text-input field-frame" data-node-id="264:59">
                       <input className="field-control" id="sign-in-username" name="username" autoComplete="username" inputMode="email" autoCapitalize="none" spellCheck={false} required
-                        placeholder="Enter your Gmail address" aria-invalid={Boolean(errors.username)}
+                        placeholder={"Enter your "+emailLabel(role).toLowerCase()} aria-invalid={Boolean(errors.username)}
                         aria-describedby={errors.username ? "sign-in-username-error" : undefined} onChange={clearError}/>
                     </div>
                     <div className="screen-264-16-div-8" />
@@ -139,13 +139,13 @@ export default function LoginPagePolished() {
                       </p>
                     </div>
                   </div>
-                  <button type="button" className="screen-264-16-button" data-node-id="264:78" data-name="Button">
+                  <button type="button" className="screen-264-16-button portal-text-action" data-node-id="264:78" data-name="Button">
                     <p className="screen-264-16-p-9" data-node-id="264:79">
                       Forgot password?
                     </p>
                   </button>
                 </div>
-                <button type="submit" className="screen-264-16-button-2" disabled={busy}>
+                <button type="submit" className="screen-264-16-button-2 portal-cta" disabled={busy}>
                   <span className="screen-264-16-p-10" data-node-id="264:81">
                     Log in to portal
                   </span>
@@ -162,7 +162,7 @@ export default function LoginPagePolished() {
                     No account yet?
                   </p>
                 </div>
-                <div className="screen-264-16-button" data-node-id="264:88" data-name="Button">
+                <div className="screen-264-16-button portal-text-action" data-node-id="264:88" data-name="Button">
                   <p className="screen-264-16-p-9" data-node-id="264:89">
                     Create student account
                   </p>

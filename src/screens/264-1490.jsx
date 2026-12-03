@@ -104,7 +104,7 @@ export default function MidtermExaminationSubmissionResultPolished() {
                 <img alt="" className="screen-264-1490-img-2" src={imgCircleCheck} />
               </div>
               <p className="screen-264-1490-p" data-node-id="264:1537">
-                Saved to Completed Tasks
+                Saved to Assessments
               </p>
             </div>
             <div className="screen-264-1490-div-3" />
@@ -190,7 +190,7 @@ export default function MidtermExaminationSubmissionResultPolished() {
             </div>
           </div>
           <p className="screen-264-1490-p-17" data-node-id="264:1569">
-            This result matches the Midterm Examination entry in your Completed Tasks and Latest Result.
+            View this score again from the Midterm Examination entry under Assessments or Latest Result.
           </p>
         </div>
         <a className="screen-264-1490-action-button" data-node-id="264:1570" data-name="Action button">
