@@ -27,7 +27,6 @@ const emptyCopy = {
   current:["No active class session","Check your enrolled classes or enter a 4-digit session PIN when class begins."],
   tasks:["No assessments available right now","You are all caught up. Enjoy your break and check back when your teacher posts a new task."],
   reading:["No study modules uploaded yet","Learning materials and PDF handouts for this class will appear here once posted."],
-  results:["No assessment results yet","Your submitted quiz and exam scores will appear here once completed."],
   archived:["No archived classes","Completed classes from previous semesters will be stored here automatically."],
   active:["No active classroom session","Generate a 4-digit access code or launch an assessment to start a live session."],
   classes:["No classes created yet","Click \"Create class\" - to set up a subject section and generate a join code for your students."],
@@ -593,7 +592,7 @@ function AssessmentAttempt({assessment,onComplete}) {
   </section>;
 }
 
-function MaterialViewer({file,defaultOpen=false,showFilename=false}) {
+function MaterialViewer({file,defaultOpen=false,alwaysOpen=false,showFilename=false}) {
   const [open,setOpen]=React.useState(defaultOpen);
   const [url,setUrl]=React.useState("");
   React.useEffect(()=>{
@@ -604,10 +603,11 @@ function MaterialViewer({file,defaultOpen=false,showFilename=false}) {
   return <div className="spec-form">
     {showFilename && <p className="material-filename">{file.name}</p>}
     <div className="material-actions">
-      <AdminButton tone={open ? "plain" : "primary"} aria-label={(open ? "Close " : "View ")+file.name} aria-expanded={open} onClick={()=>setOpen(value=>!value)}>{open ? "Close PDF" : "View PDF"}</AdminButton>
+      {!alwaysOpen && <AdminButton tone={open ? "plain" : "primary"} aria-label={(open ? "Close " : "View ")+file.name}
+        aria-expanded={open} onClick={()=>setOpen(value=>!value)}>{open ? "Close PDF" : "View PDF"}</AdminButton>}
       {url && <a className="admin-button plain" href={url} download={file.name} aria-label={"Download "+file.name}>Download PDF</a>}
     </div>
-    {open && url && <iframe className="student-material-viewer" title={file.name} src={url+"#toolbar=0"}/>}
+    {(alwaysOpen || open) && url && <iframe className="student-material-viewer" title={file.name} src={url+"#toolbar=0"}/>}
   </div>;
 }
 const demoReading = {
@@ -711,7 +711,10 @@ function ActivityLog({logs}) {
     <div className="spec-filter">
       <AdminField label="Search activity" type="search" placeholder="Name, action, or target" value={filter.search} onChange={event=>update("search",event.target.value)}/>
       <AdminField label="Role"><select value={filter.role} onChange={event=>update("role",event.target.value)}><option value="">All</option>{["Student","Admin","Superadmin","System"].map(role=><option key={role}>{role}</option>)}</select></AdminField>
-      <AdminField label="Environment"><select value={filter.environment} onChange={event=>update("environment",event.target.value)}><option value="">All</option><option>Local Edge (PAEZ-HUB-01)</option><option>Cloud Portal</option></select></AdminField>
+      <AdminField label="Environment"><select value={filter.environment} onChange={event=>update("environment",event.target.value)}>
+        <option value="">All</option>
+        {[...new Set(logs.map(item=>item.environment).filter(Boolean))].map(environment=><option key={environment}>{environment}</option>)}
+      </select></AdminField>
       <AdminField label="From date" type="date" value={filter.from} onChange={event=>update("from",event.target.value)}/>
       <AdminField label="To date" type="date" value={filter.to} onChange={event=>update("to",event.target.value)}/>
     </div>
@@ -871,21 +874,27 @@ function ClassArchive({catalog,setCatalog,clock,log}) {
   </AdminCard>;
 }
 
-function InfrastructureSettings({sync,materials,backup,onBackup}) {
+function InfrastructureSettings({demo,sync,materials,backup,onBackup}) {
   const bytes=materials.reduce((total,item)=>total+(item.files || []).reduce((sum,file)=>sum+file.size,0),0)+(sync.storage?.recordsBytes ?? 0);
   const mb=(Number.isFinite(bytes) ? bytes : 0)/1000000;
   return <>
     <div className="admin-grid">
       <AdminCard><h2>Storage monitor</h2>
-        <p>Cloud Vault preview: {mb.toFixed(2)} MB / 5,000 MB</p>
-        <progress aria-label="Cloud Vault storage used" max="5000" value={mb}/>
-        <p>PAEZ-HUB-01 SSD: {sync.storage?.freeGB ? sync.storage.freeGB+" GB free as of "+timestamp(sync.lastSyncedAt) : "Waiting for an SSD storage snapshot"}</p>
+        <p>{mb.toFixed(2)} MB tracked in this workspace</p>
+        {demo && <>
+          <p>Demo Cloud Vault capacity · {demoHub.cloudCapacityMB.toLocaleString("en-PH")} MB</p>
+          <progress aria-label="Demo Cloud Vault storage used" max={demoHub.cloudCapacityMB} value={mb}/>
+        </>}
+        <p>{sync.storage?.freeGB != null ? sync.storage.freeGB+" GB free as of "+timestamp(sync.lastSyncedAt)+" PHT" : "No Hub storage snapshot available"}</p>
       </AdminCard>
       <AdminCard><div className="superadmin-section-heading"><h2>Backups</h2><SuperadminActions label="Backup actions" actions={["Run preview backup"]} onSelect={onBackup}/></div>
         {backup ? <p>Success · {timestamp(backup.time)} PHT · {backup.count} records</p> : <p>Pending first backup</p>}
       </AdminCard>
     </div>
-    <AdminCard><h2>System diagnostics</h2><p>Under evaluation</p><ul><li>Apache, MySQL, and Redis health</li><li>Local dnsmasq router check</li><li>Cloud API latency</li></ul></AdminCard>
+    <AdminCard><h2>System diagnostics</h2>
+      {demo ? <><p>Under evaluation</p><ul><li>Apache, MySQL, and Redis health</li><li>Local dnsmasq router check</li><li>Cloud API latency</li></ul></> :
+        <p>No diagnostics snapshot available.</p>}
+    </AdminCard>
   </>;
 }
 function SupportDesk({reports,setReports,log}) {

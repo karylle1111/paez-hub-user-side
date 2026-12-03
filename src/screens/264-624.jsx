@@ -1,4 +1,5 @@
 export default function ExemptionTokenRequestPopup() {
+  const {demo}=React.useContext(State);
   return (
     <div className="screen-264-624-exemption-token-request-popup" data-node-id="264:624" data-name="Exemption token · Request popup">
       <div className="screen-264-624-popup-heading" data-node-id="264:625" data-name="Popup heading">
@@ -17,7 +18,8 @@ export default function ExemptionTokenRequestPopup() {
         </button>
       </div>
       <p className="screen-264-624-p-4" data-node-id="264:631">
-        Request a temporary token when an approved exemption applies. Your professor will review your request.
+        {demo ? "Request a temporary token when an approved exemption applies. Your professor will review your request." :
+          "Prepare an exemption request with a reason and optional attachment. This preview saves it for your current session."}
       </p>
       <div className="screen-264-624-reason" data-node-id="264:632" data-name="Reason">
         <p className="screen-264-624-p-5" data-node-id="264:633">

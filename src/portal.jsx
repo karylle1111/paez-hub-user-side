@@ -1,9 +1,9 @@
 const State = React.createContext(null);
-const studentUpdates=[
+const demoStudent = {name:"Demo Student",initials:"DS",email:"student@example.invalid"};
+const demoStudentUpdates=[
   ["Class announcement","A message from Prof. Santos","Use the class inbox for questions about tasks, modules, and assessments.","Open class inbox","264:1667","10 min ago"],
   ["Assessments","Midterm Examination is available","IT Core – Networking · 20 minutes · 1 question","View assessment","264:1682","1 hr ago"],
   ["Study modules","Network Fundamentals is available","Review your class reading in IT Core – Networking. PDF · 12 pages","Open module","264:1697","2 hr ago"],
-  ["Results","Midterm Examination result","You scored 100% · Passed · IT Core – Networking","View result","264:1715","1 day ago"],
   ["Study modules","OSI Model Quick Guide is available","A quick reference for IT Core – Networking. PDF · 8 pages","Open module","264:1729","1 day ago"]
 ];
 const START = "264:16";
@@ -17,6 +17,10 @@ const TASKS = "264:644";
 const PROFILE = "264:764";
 const ACCOUNT_CREATED = "264:1262";
 const STAFF_SETUP = "staff-setup";
+const demoScreens = new Set([
+  "264:483","264:1036","264:1918","264:1929","264:1936","264:1943","264:2028","264:2077",
+  "264:916",EXAM,EXAM_REVIEW,EXAM_RESULT,"264:1766","264:1806","264:1863","264:1904",
+]);
 const portalSections = {
   [HOME]: HOME,
   [CLASSES]: CLASSES, "264:483": CLASSES, "264:1036": CLASSES, "264:1948": CLASSES,
@@ -85,6 +89,11 @@ function DesignNode({ tag, props, slots }) {
   const { page, action, seconds, answer, flag, confirmed, examResult, cleared, unread, filter } = state;
   const id=props["data-node-id"];
   const name=props["data-name"];
+  if(id==="264:448") {
+    const destinations={"Open class":"264:1921","Mute class notifications":"264:1923","Archive class":"264:1925"};
+    return <SuperadminActions className="student-class-actions" label="Class options"
+      actions={Object.keys(destinations)} onSelect={label=>action(destinations[label])}/>;
+  }
   if(Object.hasOwn(portalSections,page) && (name==="Header" || name==="Portal header")){
     const title=page===HOME ? "Welcome, "+(state.studentAccount?.name || "Student") :
       ["264:2028","264:2077"].includes(page) ? "Worksheets" :
@@ -94,9 +103,12 @@ function DesignNode({ tag, props, slots }) {
       current={page==="264:1612"} onOpen={state.openNotifications} onHome={state.goHome}/>;
   }
   if(name==="Notification Button" || name==="Notifications button")return <div className="admin-header-actions student-notification-trigger"><NotificationBell unread={unread} current={page==="264:1612"} onOpen={state.openNotifications}/></div>;
-  if(id==="264:1633")return <NotificationFeed items={cleared || !state.demo ? [] : studentUpdates.map(([category,title,detail,label,id,time],index)=>({
-    id,category,title,detail,label,time,group:index<3 ? "Today" : "Yesterday",unread:index<3 && unread>0
-  }))} topic="from your class" filter={filter==="all" ? "All" : "Unread"} onFilter={value=>action(value==="All" ? "264:1642" : "264:1644")}
+  if(id==="264:1633")return <NotificationFeed items={cleared || !state.demo ? [] : [
+    ...(examResult ? [{id:"264:1715",category:"Results",title:"Midterm Examination result",detail:examResult.correct ? "100% · Passed" : "0% · Failed",label:"View result",group:"Today",unread:false}] : []),
+    ...demoStudentUpdates.map(([category,title,detail,label,id,time],index)=>({
+      id,category,title,detail,label,time,group:index<3 ? "Today" : "Yesterday",unread:index<3 && unread>0
+    })),
+  ]} topic="from your class" filter={filter==="all" ? "All" : "Unread"} onFilter={value=>action(value==="All" ? "264:1642" : "264:1644")}
     onReadAll={()=>action("264:1648")} onClear={()=>action("264:1649")} onOpen={item=>action(item.id)}/>;
   if(id==="264:279" && !state.demo) return React.createElement(tag,props,state.dashboard);
   if(id==="264:1990" && !state.demo) return React.createElement(tag,props,state.archivedClasses);
@@ -106,7 +118,7 @@ function DesignNode({ tag, props, slots }) {
       ...(state.demo ? React.Children.toArray(slots) : []),
       state.schoolwork);
   }
-  if(id==="264:795" && state.studentAccount)return React.createElement(tag,props,state.profileDetails);
+  if(id==="264:795" && !state.demo)return React.createElement(tag,props,state.profileDetails);
   if(page===CLASSES && id==="264:438") slots=state.enrolledCount+" ENROLLED";
   if(id==="264:846") return React.createElement(tag,props,
     ...(state.demo ? React.Children.toArray(slots) : accountSettings.filter(([label])=>label!=="Email Verification").map(([label,description])=><PortalSetting key={label} label={label} description={description}
@@ -128,23 +140,16 @@ function DesignNode({ tag, props, slots }) {
     return <Field id={id} name={name} className={props.className} isClassCode={id==="264:430"||id==="264:1980"}>{slots}</Field>;
   }
   if(name==="Checkbox") return <input type="checkbox" aria-label="Remember me" className="portal-checkbox" data-node-id={id}/>;
-  if(page===ACCOUNT_CREATED) {
-    if(id==="264:1300") slots=state.signupDetails?.name || slots;
-    if(id==="264:1301") return null;
-    if(id==="264:1306") slots=state.signupDetails?.username || slots;
-  }
   if(state.studentAccount) {
     if(id==="264:821")slots=state.studentAccount.emailVerified ? "Email address verified" : "Review your email verification status";
-    if(id==="264:798")slots="Date of birth";
-    if(id==="264:800")slots=state.studentAccount.birthdate || "\u2014";
-    if(id==="264:804")slots="Gmail address";
     if(id==="264:806" || id==="264:883")slots=state.studentAccount.email;
     if(id==="264:879")slots=state.studentAccount.name.split(/\s+/).slice(0,2).map(part=>part[0]).join("").toUpperCase();
     if(id==="264:882")slots=state.studentAccount.name;
     if(id==="264:885" && !state.studentAccount.emailVerified)return null;
     if(id==="264:887")slots=state.studentAccount.emailVerified ? "Email verified" : "Email verification pending";
   }
-  if(name==="Reason input" || /textarea/i.test(name||"")) return <textarea aria-label="Reason" placeholder={contentText(slots)} className="portal-reason"/>;
+  if(name==="Reason input" || /textarea/i.test(name||"")) return <textarea aria-label="Reason" placeholder={contentText(slots)} className="portal-reason"
+    onChange={event=>event.currentTarget.setCustomValidity("")}/>;
   if(id==="264:1001"){
     return React.createElement("input", {
       "data-node-id":id,
@@ -171,7 +176,7 @@ function DesignNode({ tag, props, slots }) {
       slots=[];
     }
   }
-  if(page===HOME && id==="264:357" && !examResult) return <p>No examinations submitted this session.</p>;
+  if(page===HOME && id==="264:350" && !examResult) return state.latestResult;
   if(examResult && ["264:369","264:1546"].includes(id)) slots=examResult.correct ? "100%" : "0%";
   if(examResult && ["264:371","264:1547"].includes(id)) slots=examResult.correct ? "Passed" : "Failed";
   if(page===EXAM_REVIEW){
@@ -271,14 +276,16 @@ function SignOutDialog({open,onCancel,onConfirm}) {
     if (!open && dialog.current.open) dialog.current.close();
   },[open]);
 
-  return <dialog className="portal-dialog sign-out-dialog" ref={dialog} onCancel={onCancel}
+  return <dialog className="admin-dialog sign-out-dialog" ref={dialog} onCancel={onCancel}
     aria-labelledby="sign-out-title" aria-describedby="sign-out-description">
-    <h2 id="sign-out-title">Sign out?</h2>
-    <p id="sign-out-description">You’ll return to the sign-in screen.</p>
-    <div className="sign-out-actions">
-      <button type="button" className="portal-text-action" autoFocus onClick={onCancel}>Cancel</button>
-      <button type="button" onClick={onConfirm}>Sign out</button>
-    </div>
+    <section className="spec-form">
+      <h2 id="sign-out-title">Sign out?</h2>
+      <p id="sign-out-description">You’ll return to the sign-in screen.</p>
+      <div className="admin-buttons">
+        <AdminButton tone="plain" autoFocus onClick={onCancel}>Cancel</AdminButton>
+        <AdminButton tone="primary" onClick={onConfirm}>Sign out</AdminButton>
+      </div>
+    </section>
   </dialog>;
 }
 
@@ -323,9 +330,11 @@ function Shell() {
   const [demoEnd]=React.useState(()=>Date.now()+7*dayMs);
   const [staffSession,setStaffSession]=React.useState(null);
   const [staffInvitations,setStaffInvitations]=React.useState({});
-  const [staffAccounts,setStaffAccounts]=React.useState({});
+  const [registeredAccounts,setRegisteredAccounts]=React.useState({});
+  const [demoAccounts,setDemoAccounts]=React.useState({});
+  const [staffAccounts,setStaffAccounts]=demo ? [demoAccounts,setDemoAccounts] : [registeredAccounts,setRegisteredAccounts];
   const [actor,setActor]=React.useState("");
-  const [catalog,setCatalog]=useWorkspaceState(demo,[],adminClasses);
+  const [catalog,setCatalog]=useWorkspaceState(demo,[],demoClasses);
   const [assessments,setAssessments]=useWorkspaceState(demo,[],[
     {title:"Midterm Examination",grade:"60% submitted",state:"Active",subject:0},
     {title:"Functions and Graphs Worksheet",grade:"28/30 avg",state:"Completed",subject:0},
@@ -355,6 +364,7 @@ function Shell() {
   const [clock,setClock]=React.useState(Date.now);
   const utilityDialog=React.useRef(null);
   const [signupDetails,setSignupDetails]=React.useState(null);
+  const [exemptionRequest,setExemptionRequest]=React.useState(null);
   const [sync,setSync]=useWorkspaceState(demo,{pending:0,failed:0,lastSyncedAt:null});
   const [syncHistory,setSyncHistory]=useWorkspaceState(demo,[]);
   const [modal,setModal]=React.useState(null);
@@ -373,6 +383,7 @@ function Shell() {
   const [deadline,setDeadline]=React.useState(null);
   const [seconds,setSeconds]=React.useState(1200);
   const dialog=React.useRef();
+  const reopenClassOptions=React.useRef(false);
   const evidence=React.useRef(null);
 
   React.useEffect(()=>{
@@ -424,6 +435,10 @@ function Shell() {
   React.useEffect(()=>{
     if(modal && dialog.current && !dialog.current.open) dialog.current.showModal();
     if(!modal && dialog.current?.open) dialog.current.close();
+    if(!modal && reopenClassOptions.current) {
+      reopenClassOptions.current=false;
+      document.querySelector(".student-class-actions > button")?.click();
+    }
   },[modal]);
   React.useEffect(()=>{
     if(!notice)return;
@@ -445,6 +460,7 @@ function Shell() {
   }
 
   function navigate(target){
+    if(!demo && demoScreens.has(target))return;
     if(target===EXAM_RESULT && !examResult && deadline===null)target=TASKS;
     if(examResult && (target===EXAM || target===EXAM_REVIEW))target=EXAM_RESULT;
     if(target===CLASSES&&archived)target="264:1948";
@@ -475,7 +491,8 @@ function Shell() {
   function log(action,detail="",roleOverride,nameOverride) {
     const role=roleOverride || staffSession || "Student";
     setSync(previous=>({...previous,pending:previous.pending+1}));
-    setLogs(items=>[{id:crypto.randomUUID(),time:Date.now(),name:nameOverride || (roleOverride==="System" ? "System" : staffAccounts[actor]?.name || role),role,action,detail,environment:"Local Edge (PAEZ-HUB-01)"},...items]);
+    const environment=demo ? demoHub.name+" (demo)" : "Local preview";
+    setLogs(items=>[{id:crypto.randomUUID(),time:Date.now(),name:nameOverride || (roleOverride==="System" ? "System" : staffAccounts[actor]?.name || role),role,action,detail,environment},...items]);
   }
   function issueCode(data) {
     if(classLifecycle(catalog[data.subject])!=="Active")return null;
@@ -512,7 +529,7 @@ function Shell() {
 
   function createStaffInvite(role,email) {
     if (staffSession!=="Superadmin" || !["Admin","Superadmin"].includes(role)) return null;
-    if (!acceptsEmail(role,email) || Object.hasOwn(staffAccounts,email)) return null;
+    if (!acceptsEmail(role,email) || Object.hasOwn(registeredAccounts,email)) return null;
     const code = "PAEZ-" + crypto.randomUUID().replaceAll("-","").slice(0,16).toUpperCase();
     setStaffInvitations(items=>({...items,[code]:{role,email}}));
     return code;
@@ -535,6 +552,11 @@ function Shell() {
 
   function action(id){
     if(id==="264:872"){requestSignOut();return;}
+    if(id==="264:1934" && document.querySelector(".student-class-actions > button")){
+      reopenClassOptions.current=true;
+      setModal(null);
+      return;
+    }
     if(id==="264:78"){setModal("account-recovery");return;}
     if(id==="264:1667"){setNotice("The class inbox is unavailable in this preview.");return;}
     if(id==="264:813" && !demo){setUtility("Email Verification");return;}
@@ -557,6 +579,17 @@ function Shell() {
     if(id==="264:1648"){setUnread(0);return;}
     if(id==="264:1649"){setModal("clear");return;}
     if(id==="264:638"){evidence.current.click();return;}
+    if(id==="264:641" && !demo) {
+      const input=dialog.current.querySelector('textarea[aria-label="Reason"]');
+      const reason=input.value.trim();
+      if(!reason){
+        input.setCustomValidity("Enter a reason for your exemption request.");
+        input.reportValidity();
+        return;
+      }
+      setExemptionRequest({reason,attachment:evidence.current.files[0]});
+      evidence.current.value="";
+    }
     if(answers.includes(id)){setAnswer(id);setConfirmed(false);return;}
     if(id==="264:1213"){setFlag(!flag);return;}
     if(id==="264:1453"){setConfirmed(!confirmed);return;}
@@ -577,7 +610,7 @@ function Shell() {
     if(type==="CLOSE"){setModal(null);return;}
     if(type==="BACK"){navigate(prior);return;}
     if(nav==="SCROLL_TO"){const dest=document.querySelector('[data-node-id="'+target+'"]');dest?.scrollIntoView({block:"start"});return;}
-    if(!target||!SCREENS[target])return;
+    if(!target||!SCREENS[target]||(!demo && demoScreens.has(target)))return;
     if(nav==="OVERLAY"||nav==="SWAP"){setModal(target);return;}
     navigate(target);
   }
@@ -650,14 +683,15 @@ function Shell() {
     ["Gender",studentProfile.sex],["Date of birth",studentProfile.birthdate],[gmailPattern.test(actor) ? "Gmail address" : "Email address",actor],["Account role",signedInAccount.role],
     ["Account status",signedInAccount.suspended ? "Suspended" : "Active"],["System UUID",signedInAccount.user_uuid]
   ].map(([label,value])=>[label,value || "—"])}/> : null;
-  const studentAccount=signedInAccount?.role==="Student" ? {name:signedInAccount.name,birthdate:signedInAccount.profile?.birthdate,emailVerified:signedInAccount.emailVerified,email:actor} : null;
+  const studentAccount=signedInAccount?.role==="Student" ? {name:signedInAccount.name,emailVerified:signedInAccount.emailVerified,email:actor} : null;
   const activeClasses=studentClasses.filter(index=>classLifecycle(catalog[index],clock)==="Active");
   const archivedClasses=studentClasses.filter(index=>classLifecycle(catalog[index],clock)==="Archived");
   const selectedClasses=activeClasses.includes(activeStudentClass) ? [activeStudentClass] : activeClasses;
   const currentClass=activeClasses.find(index=>Object.values(accessCodes).some(code=>code.kind==="pin" && code.subject===index && clock>=code.start && clock<code.end) ||
     assessments.some(item=>item.subject===index && item.state==="Published" && clock>=scheduleTime(item.start) && clock<assessmentClosing(item)));
   const submissions=results[studentKey] || {};
-  const submittedAssessments=assessments.filter(item=>submissions[item.id]).sort((a,b)=>submissions[b.id].submittedAt-submissions[a.id].submittedAt);
+  const [latestExam]=assessments.filter(item=>item.type?.endsWith(" Exam") && submissions[item.id])
+    .sort((a,b)=>submissions[b.id].submittedAt-submissions[a.id].submittedAt);
   const workProps={catalog,assessments,materials,results:submissions,makeup:makeupWindows[studentKey] || {},clock,onOpen:openAssessment,attempt};
   const classRows=(indices,empty)=>indices.length ? <div className="student-class-list">{indices.map(index=><div className="student-work-item" key={catalog[index][3]}>
     <h3>{classTitle(catalog[index])}</h3>
@@ -665,9 +699,9 @@ function Shell() {
     <AdminButton tone="plain" aria-expanded={activeStudentClass===index} onClick={()=>setActiveStudentClass(activeStudentClass===index ? null : index)}>View class</AdminButton>
     {activeStudentClass===index && <StudentSchoolwork {...workProps} classes={[index]}/>}
   </div>)}</div> : <EmptyState kind={empty}/>;
-  const latestResult=<AdminCard className="student-work-panel"><AdminLabel>Scores</AdminLabel><h2>Latest Result</h2>
-    {submittedAssessments.length ? <><h3>{submittedAssessments[0].title}</h3><AdminButton tone="plain" onClick={()=>openAssessment(submittedAssessments[0])}>View Score</AdminButton></> : <EmptyState kind="results"/>}
-  </AdminCard>;
+  const latestResult=latestExam ? <AdminCard className="student-work-panel"><AdminLabel>Scores</AdminLabel><h2>Latest Result</h2>
+    <h3>{latestExam.title}</h3><AdminButton tone="plain" onClick={()=>openAssessment(latestExam)}>View Score</AdminButton>
+  </AdminCard> : null;
   const dashboard=<div className="student-revision-stack">
     <AdminCard className="student-work-panel"><AdminLabel>My learning</AdminLabel><h2>Current Class</h2>
       {currentClass===undefined ? <EmptyState kind="current"/> : <h3>{classTitle(catalog[currentClass])}</h3>}
@@ -690,9 +724,9 @@ function Shell() {
     </AdminButton>
   </article> : null;
   const taskBoard=<StudentSchoolwork {...workProps} classes={[...activeClasses,...archivedClasses]} reading={false} sampleAssessment={sampleAssessment}/>;
-  const context={page,action,openNotifications:()=>navigate("264:1612"),role,signIn,signupDetails,completeSignup,studentAccount,schoolwork,demo,demoEnd,
+  const context={page,action,openNotifications:()=>navigate("264:1612"),role,signIn,signupDetails,exemptionRequest,completeSignup,studentAccount,schoolwork,demo,demoEnd,
     validateEmail:address=>acceptsAccountEmail(role,address,staffAccounts[address.toLowerCase()]),
-    archivedClasses:classRows(archivedClasses,"archived"),archivedCount:archivedClasses.length,enrolledCount:activeClasses.length,dashboard,taskBoard,profileDetails,
+    archivedClasses:classRows(archivedClasses,"archived"),archivedCount:archivedClasses.length,enrolledCount:activeClasses.length,dashboard,taskBoard,profileDetails,latestResult,
     openAccountSettings:kind=>setUtility(kind),openReport:()=>setUtility("issue"),
     openStaffWorkspace:()=>{setDemo(true);setActor("");if(role==="Student")navigate(HOME);else openStaffWorkspace();},
     openStaffInvite:()=>navigate(STAFF_SETUP),openStaffAccess:()=>setModal("staff"),goHome:()=>navigate(HOME),seconds,answer,flag,confirmed,examResult,cleared,unread:demo ? unread : 0,filter,worksheets,setWorksheets};
@@ -724,6 +758,8 @@ function Shell() {
     setDemo(false);
     setArchived(false);
     setSignupDetails(null);
+    setExemptionRequest(null);
+    if(evidence.current)evidence.current.value="";
     setRole("Student");
     navigate(START);
   }
@@ -774,10 +810,10 @@ function Shell() {
     {staffSession==="Admin" ? <AdminPortal sync={sync} onSyncPending={syncPendingRecords} onRequestLogout={requestSignOut}
       demo={demo} catalog={catalog} setCatalog={setCatalog} assessments={assessments} setAssessments={setAssessments}
       memberships={memberships} accessCodes={accessCodes} clock={clock} inProgress={inProgress}
-      materials={materials} setMaterials={setMaterials} results={results} accounts={staffAccounts} facultyName={staffAccounts[actor]?.name || "Demo faculty"}
+      materials={materials} setMaterials={setMaterials} results={results} accounts={staffAccounts}
       issue={()=>setUtility("issue")} log={log} issueCode={issueCode}
       account={signedInAccount} email={actor} verifyActor={verifyActor} updateAccount={updateAccount}/> :
-      staffSession==="Superadmin" ? <SuperadminPortal sync={sync} syncHistory={syncHistory} onSyncPending={syncPendingRecords}
+      staffSession==="Superadmin" ? <SuperadminPortal demo={demo} sync={sync} syncHistory={syncHistory} onSyncPending={syncPendingRecords}
         onCreateInvite={createStaffInvite} onRequestLogout={requestSignOut}
         governance={{catalog,setCatalog,memberships,accounts:staffAccounts,setAccounts:setStaffAccounts,reports,setReports,logs,log,clock,actor,verifyActor,updateAccount,materials,backupSnapshots,previewBackup}}/> : studentPortal}
     <dialog className={`admin-dialog spec-utility${utility==="issue" ? " report-dialog" : ""}`} ref={utilityDialog}
@@ -796,7 +832,7 @@ function Shell() {
         hasMakeup={(makeupWindows[studentKey]?.[assessmentAccess.subject] || 0)>clock}
         onStart={pin=>startAssessment(assessmentAccess,pin)} onClose={()=>setUtility(null)}/>}
       {utility==="demo-module" && demoModule && <section className="spec-form">
-        <h2>{demoModule.name.slice(0,-4)}</h2><MaterialViewer key={demoModule.name} file={demoModule} defaultOpen/>
+        <h2>{demoModule.name.slice(0,-4)}</h2><MaterialViewer key={demoModule.name} file={demoModule} alwaysOpen/>
         <div className="admin-buttons"><AdminButton tone="plain" onClick={()=>setUtility(null)}>Close</AdminButton></div>
       </section>}
       {utility==="issue" && <IssueForm onClose={()=>setUtility(null)} onSubmit={submitIssue}/>}

@@ -92,11 +92,7 @@ export default function ClassPagePolished() {
             <div className="screen-264-398-title" data-node-id="264:435" data-name="title">
               <div className="screen-264-398-header-n-caption" data-node-id="264:436" data-name="header n caption">
                 <div className="screen-264-398-caption" data-node-id="264:437" data-name="caption">
-                  <ul className="screen-264-398-ul" data-node-id="264:438">
-                    <li className="screen-264-398-li">
-                      <span className="screen-264-398-span">1 ENROLLED</span>
-                    </li>
-                  </ul>
+                  <p className="portal-eyebrow" data-node-id="264:438">1 ENROLLED</p>
                 </div>
                 <p className="screen-264-398-p-4" data-node-id="264:439">
                   My Subjects

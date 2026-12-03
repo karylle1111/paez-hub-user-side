@@ -6769,17 +6769,6 @@ html:has(.portal-screen :is([data-name="Navigation"], [data-name="Bottom navigat
   gap: var(--portal-space-3);
 }
 
-.portal-dialog.sign-out-dialog {
-  width: min(400px, calc(100vw - 32px));
-  padding: 24px;
-  color: #123e36;
-  font: 400 14px/1.5 "DM Sans", sans-serif;
-}
-.sign-out-dialog h2 { font: 700 22px/1.25 Manrope, sans-serif; }
-.sign-out-dialog p { margin: 8px 0 0; }
-.sign-out-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 24px; }
-.sign-out-actions button:focus-visible { outline: 2px solid var(--portal-focus); outline-offset: 2px; }
-
 .portal-status {
   position: fixed;
   inset: auto auto var(--portal-gutter) 50%;
@@ -7345,10 +7334,6 @@ html:has(.portal-screen :is([data-name="Navigation"], [data-name="Bottom navigat
     gap: 8px;
   }
 
-  .screen-264-257-class [data-node-id="264:303"] img {
-    filter: brightness(0) invert(1);
-  }
-
   .screen-264-257-class-2 {
     border-radius: 18px;
     background: #fff;
@@ -7464,17 +7449,6 @@ html:has(.portal-screen :is([data-name="Navigation"], [data-name="Bottom navigat
     inset: 15px 22px;
     width: auto;
     height: auto;
-  }
-
-  .screen-264-257-dashboard::before {
-    position: absolute;
-    top: 32px;
-    right: 108px;
-    width: 118px;
-    height: 118px;
-    background: url("/assets/paez-dashboard-mark.png") center / contain no-repeat;
-    opacity: 0.2;
-    content: "";
   }
 
   .screen-264-257-heading,
@@ -9097,7 +9071,7 @@ button.admin-row:hover, .superadmin-row:hover:not(:disabled) { background: var(-
 /* Standalone actions share the emerald fill across all three portals. */
 :is(.admin-button, .portal-cta:not(:where([data-name="Navigation"], [data-name="Bottom navigation"]) *),
   .portal-back-link, .access-role-switch, .staff-invite-primary, .staff-cancel, .admin-material-file, .worksheet-choose,
-  .worksheet-files > button, .dialog-actions > button, .sign-out-actions > button) {
+  .worksheet-files > button, .dialog-actions > button) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -9182,6 +9156,14 @@ button.admin-row:hover, .superadmin-row:hover:not(:disabled) { background: var(-
 }
 .portal-cta.portal-cta-on-dark img { filter: none; }
 .portal-cta.portal-cta-on-dark:focus-visible { outline-color: white; }
+.portal-cta.portal-text-action-on-dark {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+  color: white;
+  &:is(:hover,:active) { background: transparent; text-decoration: underline; text-underline-offset: 3px; }
+  &:focus-visible { outline-color: white; }
+}
 
 .portal-profile-actions {
   display: grid;
@@ -9221,6 +9203,51 @@ button.admin-row:hover, .superadmin-row:hover:not(:disabled) { background: var(-
 .portal-workspace :is([data-name="Workflow step"], [data-name="Card heading"]) p { overflow-wrap: anywhere; }
 .screen-264-1139-answered-portion[data-complete="false"] { width: 0; }
 .screen-264-1139-answered-portion[data-complete="true"] { width: 100%; }
+.portal-workspace [data-name="header n caption"] {
+  min-width: 0;
+  max-width: 100%;
+  width: auto;
+  height: auto;
+  overflow: visible;
+}
+.portal-workspace [data-name="header n caption"] :is(p,[data-name="header 1"],[data-name="header 1-2"]) {
+  width: auto;
+  max-width: 100%;
+  height: auto;
+  overflow: visible;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.portal-workspace [data-name="caption"] { height: auto; min-height: 16px; overflow: visible; }
+.portal-workspace [data-name="caption"] :is(ul,li,span,p) {
+  height: auto;
+  max-width: 100%;
+  line-height: 1.5;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.portal-eyebrow {
+  color: var(--portal-accent);
+  font: var(--portal-caption-font);
+  letter-spacing: .09em;
+}
+.portal-workspace .screen-264-764-title-2 {
+  height: auto;
+  align-items: flex-start;
+  padding-bottom: var(--portal-space-3);
+}
+.portal-workspace [data-name="Examination steps"] {
+  display: grid;
+  grid-template-columns: repeat(4,minmax(0,1fr));
+  gap: var(--portal-space-2);
+  border-radius: 0;
+  overflow: visible;
+}
+.portal-workspace [data-name="Workflow step"] { min-width: 0; overflow: visible; }
+.portal-workspace [data-name="Workflow step"] p { font-size: 11px; line-height: 1.4; }
+.portal-workspace [data-name="Step indicator"] { height: 4px; border-radius: 999px; }
+.portal-workspace [data-name="Answer progress"],
+.portal-workspace [data-name="Answered portion"] { height: 8px; border-radius: 999px; }
 :is(.admin-dialog,.portal-dialog) :is(h2,h3,p,output), .portal-header-identity { overflow-wrap: anywhere; }
 :is(.admin-button,.portal-cta,.portal-text-action,.portal-back-link,.access-role-switch,.staff-option,
   .admin-field :is(input,select,textarea),.code-input,.admin-nav button,.desktop-rail button):focus-visible {

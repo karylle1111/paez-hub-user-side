@@ -91,11 +91,7 @@ export default function ClassesArchived() {
             <div className="screen-264-1948-title" data-node-id="264:1985" data-name="title">
               <div className="screen-264-1948-header-n-caption" data-node-id="264:1986" data-name="header n caption">
                 <div className="screen-264-1948-caption" data-node-id="264:1987" data-name="caption">
-                  <ul className="screen-264-1948-ul" data-node-id="264:1988">
-                    <li className="screen-264-1948-li">
-                      <span className="screen-264-1948-span">1 ARCHIVED</span>
-                    </li>
-                  </ul>
+                  <p className="portal-eyebrow" data-node-id="264:1988">1 ARCHIVED</p>
                 </div>
                 <p className="screen-264-1948-p-4" data-node-id="264:1989">
                   Archived classes

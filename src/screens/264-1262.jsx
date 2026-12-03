@@ -6,6 +6,7 @@ const imgShieldCheck = "./assets/13bddd83-3342-4dc4-b03f-38884413a40a.svg";
 const imgLogIn = "./assets/4629d894-9488-4d64-bc83-76ecf88b88b9.svg";
 
 export default function StudentAccountCreatedPolished() {
+  const {signupDetails}=React.useContext(State);
   return (
     <div className="screen-264-1262-student-account-created-polished" data-node-id="264:1262" data-name="Student account · Created · Polished">
       <div className="screen-264-1262-portal-header" data-node-id="264:1263" data-name="Portal header">
@@ -68,7 +69,7 @@ export default function StudentAccountCreatedPolished() {
               </p>
             </div>
           </div>
-          <div className="screen-264-1262-registered-account" data-node-id="264:1296" data-name="Registered account">
+          {signupDetails && <div className="screen-264-1262-registered-account" data-node-id="264:1296" data-name="Registered account">
             <p className="screen-264-1262-p-9" data-node-id="264:1297">
               Student identity
             </p>
@@ -77,15 +78,7 @@ export default function StudentAccountCreatedPolished() {
                 FULL NAME
               </p>
               <p className="screen-264-1262-p-11" data-node-id="264:1300">
-                Mikael Pineda
-              </p>
-            </div>
-            <div className="screen-264-1262-account-detail" data-node-id="264:1301" data-name="Account detail">
-              <p className="screen-264-1262-p-10" data-node-id="264:1302">
-                LEARNER REFERENCE NUMBER
-              </p>
-              <p className="screen-264-1262-p-11" data-node-id="264:1303">
-                2024-00123-MN-0
+                {signupDetails.name}
               </p>
             </div>
             <div className="screen-264-1262-account-detail" data-node-id="264:1304" data-name="Account detail">
@@ -93,10 +86,10 @@ export default function StudentAccountCreatedPolished() {
                 GMAIL ADDRESS
               </p>
               <p className="screen-264-1262-p-11" data-node-id="264:1306">
-                mikael@iskolarngbayan.pup.edu.ph
+                {signupDetails.username}
               </p>
             </div>
-          </div>
+          </div>}
           <div className="screen-264-1262-security-reminder" data-node-id="264:1307" data-name="Security reminder">
             <div className="screen-264-1262-shield-check" data-node-id="264:1308" data-name="shield-check">
               <img alt="" className="screen-264-1262-img" src={imgShieldCheck} />

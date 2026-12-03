@@ -88,7 +88,7 @@ export default function ProfilePagePolished() {
                   </div>
                   <div className="screen-264-764-definition-description" data-node-id="264:799" data-name="Definition Description">
                     <p className="screen-264-764-p-6" data-node-id="264:800">
-                      2024-00123-MN-0
+                      DEMO-001
                     </p>
                   </div>
                   <div className="screen-264-764-div-12" />
@@ -103,7 +103,7 @@ export default function ProfilePagePolished() {
                     </div>
                     <div className="screen-264-764-definition-description" data-node-id="264:805" data-name="Definition Description">
                       <p className="screen-264-764-p-6" data-node-id="264:806">
-                        @gmail.com
+                      {demoStudent.email}
                       </p>
                     </div>
                     <div className="screen-264-764-div-12" />
@@ -246,7 +246,7 @@ export default function ProfilePagePolished() {
                 <div aria-hidden className="screen-264-764-div-14" />
                 <div className="screen-264-764-container-8" data-node-id="264:878" data-name="Container">
                   <p className="screen-264-764-p-17" data-node-id="264:879">
-                    MP
+                    {demoStudent.initials}
                   </p>
                 </div>
                 <div className="screen-264-764-container-9" data-node-id="264:880" data-name="Container">
@@ -254,10 +254,10 @@ export default function ProfilePagePolished() {
                     STUDENT PROFILE
                   </p>
                   <p className="screen-264-764-p-19" data-node-id="264:882">
-                    Mikael Pineda
+                    {demoStudent.name}
                   </p>
                   <p className="screen-264-764-p-20" data-node-id="264:883">
-                    mikael@iskolarngbayan.pup.edu.ph
+                    {demoStudent.email}
                   </p>
                   <div className="screen-264-764-text-4" data-node-id="264:884" data-name="Text">
                     <div className="screen-264-764-icon-7" data-node-id="264:885" data-name="Icon">

@@ -63,7 +63,7 @@ export default function VerificationDetails() {
             School email
           </p>
           <p className="screen-264-1766-p-6" data-node-id="264:1775">
-            mikael@iskolarngbayan.pup.edu.ph
+            {demoStudent.email}
           </p>
           <p className="screen-264-1766-p-7" data-node-id="264:1776">
             Verified · example

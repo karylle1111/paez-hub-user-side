@@ -1,10 +1,10 @@
-const adminClasses = [
+const demoClasses = [
   ["PC","Pre-Calculus","STEM-A","PRECAL-101",30],
   ["GP","General Physics 1","STEM-A","PHYS-101",30],
   ["GC","General Chemistry 1","STEM-B","CHEM-101",32],
   ["BM","Business Mathematics","ABM-A","BMATH-101",28],
 ].map(entry=>[...entry,{grade:"Grade 11",strand:entry[2].split("-")[0],createdAt:Date.now()}]);
-const adminStudents = [
+const demoClassStudents = [
   ["MA","Alcantara, Mark","Submitted","Submitted · 10:42 AM"],
   ["RB","Bautista, Rina","In progress","Question 14 of 20"],
   ["JC","Cruz, Jevon","Submitted","Submitted · 10:51 AM"],
@@ -13,9 +13,9 @@ const adminStudents = [
   ["PR","Reyes, Paolo","Locked","Switched apps 3 times"],
   ["LS","Santiago, Lea","Not started","Not started"],
   ["JV","Villanueva, Joel","In progress","Question 17 of 20"],
-].map(([initials,name,status,detail],index)=>({initials,name,status,detail,number:"2024-00"+(110+index)+"-MN-0"}));
-const adminResults = [["Ramos, K.",100,"Passed"],["Reyes, P.",92,"Passed"],["Cruz, J.",85,"Passed"],["Santiago, L.",58,"Failed"],["Villanueva, J.","–","Missing"]];
-const adminUpdates = [
+].map(([initials,name,status,detail],index)=>({initials,name,status,detail,number:"DEMO-"+(110+index),email:"student-"+(index+1)+"@example.invalid"}));
+const demoClassResults = [["Ramos, K.",100,"Passed"],["Reyes, P.",92,"Passed"],["Cruz, J.",85,"Passed"],["Santiago, L.",58,"Failed"],["Villanueva, J.","–","Missing"]];
+const demoAdminUpdates = [
   ["Exam submissions","Midterm Examination is in progress","18 of 30 students have submitted · Pre-Calculus · STEM-A","Open exam monitor","Exam Monitor","5 min ago"],
   ["Security flag","A student switched tabs during the exam","Reyes, Paolo switched apps 3 times.","View in monitor","Exam Monitor","12 min ago"],
   ["Sync","3 items are waiting to sync","Connect the Hub to the internet, then select Sync All.","Go to Sync All","Profile","1 hr ago"],
@@ -130,7 +130,7 @@ function NotificationFeed({items,filter,onFilter,onReadAll,onClear,onOpen,topic}
     })}</div> : <AdminCard>No {filter==="Unread" ? "unread " : ""}notifications.</AdminCard>}
   </section>;
 }
-function AdminPortal({demo,sync,onSyncPending,onRequestLogout,catalog,setCatalog,assessments,setAssessments,materials,setMaterials,results,accounts,memberships,accessCodes,clock,inProgress,facultyName,issue,log,issueCode,account,email,verifyActor,updateAccount}) {
+function AdminPortal({demo,sync,onSyncPending,onRequestLogout,catalog,setCatalog,assessments,setAssessments,materials,setMaterials,results,accounts,memberships,accessCodes,clock,inProgress,issue,log,issueCode,account,email,verifyActor,updateAccount}) {
   const [page,setPage] = React.useState("Home");
   const [subject,setSubject] = React.useState(0);
   const [query,setQuery] = React.useState("");
@@ -152,6 +152,7 @@ function AdminPortal({demo,sync,onSyncPending,onRequestLogout,catalog,setCatalog
   const [monitorId,setMonitorId] = React.useState(null);
   const dialogRef = React.useRef(null);
   const title = page==="Students" && selected ? "Student actions" : page;
+  const facultyName=account?.name || (demo ? "Demo faculty" : "");
   const selectedClass=catalog[subject];
   const [,className,section,classCode] = selectedClass || [];
   const recordStrand=selectedClass?.[5].strand;
@@ -163,8 +164,8 @@ function AdminPortal({demo,sync,onSyncPending,onRequestLogout,catalog,setCatalog
   const assessmentName=recordedAssessment?.title || recordAssessment;
   const records = recordedAssessment?.subject===subject ? Object.entries(results).flatMap(([student,items])=>{
     const result=items[recordAssessment];
-    return result ? [[accounts[student]?.name || "Demo student",result.score+"/"+result.total,result.expired ? "Timed out" : "Submitted"]] : [];
-  }) : demo && subject===0 && recordAssessment==="Midterm Examination" ? adminResults : [];
+    return result ? [[accounts[student]?.name || (demo && student==="demo" ? demoStudent.name : student),result.score+"/"+result.total,result.expired ? "Timed out" : "Submitted"]] : [];
+  }) : demo && subject===0 && recordAssessment==="Midterm Examination" ? demoClassResults : [];
   const liveAssessments=assessments.filter(item=>item.state==="Published" && classLifecycle(catalog[item.subject],clock)==="Active" && clock>=scheduleTime(item.start) && clock<assessmentClosing(item));
   const monitorAssessment=assessments.find(item=>item.id===monitorId && item.id) || liveAssessments[0];
   const sampleMonitor=demo && !monitorAssessment;
@@ -178,12 +179,12 @@ function AdminPortal({demo,sync,onSyncPending,onRequestLogout,catalog,setCatalog
     return Object.entries(memberships).flatMap(([key,classes])=>{
       const student=accounts[key];
       if(!student || !classes.includes(index) || student.role!=="Student" || student.deletedAt || student.purged)return [];
-      return [{name:student.name,initials:student.name.split(/\s+/).slice(0,2).map(part=>part[0]).join("").toUpperCase(),number:key}];
+      return [{name:student.name,initials:student.name.split(/\s+/).slice(0,2).map(part=>part[0]).join("").toUpperCase(),number:key,email:key}];
     });
   }
-  const classRoster=[...(demo && subject===0 ? adminStudents : []),...rosterFor(subject)];
+  const classRoster=[...(demo && subject===0 ? demoClassStudents : []),...rosterFor(subject)];
   const visibleRoster=classRoster.filter(student=>student.name.toLowerCase().includes(query.trim().toLowerCase()));
-  const monitorStudents = sampleMonitor ? adminStudents.map(student=>unlocked.includes(student.number)
+  const monitorStudents = sampleMonitor ? demoClassStudents.map(student=>unlocked.includes(student.number)
     ? {...student,status:"In progress",detail:"Session unlocked"} : student) :
     monitorAssessment ? rosterFor(monitorAssessment.subject).map(student=>{
       const result=results[student.number]?.[monitorAssessment.id];
@@ -373,13 +374,17 @@ function AdminPortal({demo,sync,onSyncPending,onRequestLogout,catalog,setCatalog
       break;
     case "Profile":
       content=<>
-        <AdminCard className="admin-profile"><span className="admin-avatar">PS</span><div><h2>{facultyName}</h2><p>{email || "Senior High School Department"}</p></div><span className="admin-pill">{account?.emailVerified ? "Verified" : "Pending verification"}</span></AdminCard>
+        <AdminCard className="admin-profile">
+          <span className="admin-avatar" aria-hidden="true">{facultyName.split(/\s+/).slice(0,2).map(part=>part[0]).join("").toUpperCase() || "AD"}</span>
+          <div><h2>{facultyName || "Admin account"}</h2>{email && <p>{email}</p>}</div>
+          <span className="admin-pill">{demo ? "Demo workspace" : account?.emailVerified ? "Verified" : "Pending verification"}</span>
+        </AdminCard>
         <div className="admin-grid portal-profile-panels">
           <ProfileInformation profile={account?.profile} email={email} role="Admin" status={account ? "Active" : "Demo workspace"}
             uuid={account?.user_uuid} verified={account?.emailVerified} onVerification={()=>open("Email Verification")}/>
           <div className="admin-stack">
             <AdminCard className="portal-profile-support"><PortalPanelHeading label="System status" title="Offline & Sync"/>
-              <PortalDetails rows={[["Edge Hub","PAEZ-HUB-01"],["Cloud Sync",sync.lastSyncedAt ? "Last synced: "+timestamp(sync.lastSyncedAt)+" PHT" : "No sync run this session"],
+              <PortalDetails rows={[...(demo ? [["Edge Hub",demoHub.name]] : []),["Cloud Sync",sync.lastSyncedAt ? "Last synced: "+timestamp(sync.lastSyncedAt)+" PHT" : "No sync run this session"],
                 ["Pending Sync",sync.pending ? sync.pending+" waiting" : "No pending records"],["Failed Sync",sync.failed]]}/>
               <AdminButton tone="primary" aria-haspopup="dialog" disabled={!sync.pending} onClick={()=>open("Sync pending records")}>Sync All</AdminButton>
             </AdminCard>
@@ -410,7 +415,7 @@ function AdminPortal({demo,sync,onSyncPending,onRequestLogout,catalog,setCatalog
       </div><div className="admin-mobile-only admin-center">{closeExam}</div></>;
       break;
     case "Notifications":
-      content=<NotificationFeed items={cleared || !demo ? [] : adminUpdates.map(([category,title,detail,label,destination,time],index)=>({
+      content=<NotificationFeed items={cleared || !demo ? [] : demoAdminUpdates.map(([category,title,detail,label,destination,time],index)=>({
         id:title,category,title:category==="Sync" && !sync.pending ? "Pending records synchronized" : title,
         detail:category==="Sync" && !sync.pending ? "The shared queue has no pending records." : detail,
         label:category==="Sync" ? "View sync status" : label,destination,time,group:index<3 ? "Today" : "Yesterday",unread:index<3 && unread>0
@@ -513,7 +518,7 @@ function AdminPortal({demo,sync,onSyncPending,onRequestLogout,catalog,setCatalog
           setStatus("Account settings updated.");
         }} onClose={()=>setDialog(null)}/>
       </> : dialog && <><AdminLabel>Admin Portal</AdminLabel><h2 id="admin-dialog-title">{dialog.name}</h2>
-        <AdminDialogBody dialog={dialog} classLabel={classLabel} recordAssessment={assessmentName} examTitle={monitorAssessment?.title || "Midterm Examination"} onCancel={()=>setDialog(null)}
+        <AdminDialogBody dialog={dialog} classLabel={classLabel} recordAssessment={assessmentName} examTitle={monitorAssessment?.title || (sampleMonitor ? "Midterm Examination" : "")} onCancel={()=>setDialog(null)}
           onComplete={complete} onGo={go} onExport={exportRecords} onCloseExam={()=>{
             if(sampleMonitor)setClosed(true);
             else if(monitorAssessment){setAssessments(items=>items.map(item=>item.id===monitorAssessment.id ? {...item,closedAt:Date.now()} : item));log("Closed assessment",monitorAssessment.title);}
@@ -689,11 +694,10 @@ function AdminDialogBody({dialog,classLabel,recordAssessment,examTitle,onCancel,
     case "Unlock Student":
       return form(<>{summary}<p>{student.status==="Locked"?"Allow this student to resume the examination.":"This student has no locked examination in this preview."}</p></>,
         ()=>{onUnlock(student);onComplete("Student unlocked",student.name);},"Unlock student");
-    case "Contact": {
-      const [last,first] = student.name.split(", ");
-      const address = student.number.includes("@") ? student.number : (first+"."+last).toLowerCase().replaceAll(" ","")+"@earist.edu.ph";
-      return <>{summary}<AdminLabel>Email address</AdminLabel><a className="admin-button plain" href={"mailto:"+address}>{address}</a><div className="admin-buttons"><AdminButton onClick={onCancel}>Done</AdminButton></div></>;
-    }
+    case "Contact":
+      return <>{summary}<AdminLabel>Email address</AdminLabel>
+        {student.email ? <a className="admin-button plain" href={"mailto:"+student.email}>{student.email}</a> : <p>No email address on file.</p>}
+        <div className="admin-buttons"><AdminButton onClick={onCancel}>Done</AdminButton></div></>;
     case "Export records":
       return form(<><p className="admin-inset">{classLabel}<br/>{recordAssessment}<br/>CSV spreadsheet</p><AdminField label="Export format"><select name="format"><option value="records">Assessment records</option><option value="SF5-preview">SF5 preview</option><option value="SF10-preview">SF10 preview</option></select></AdminField><p>Includes grade, section, subject, assessment, student, score, and status.</p></>,onExport,"Download CSV");
     case "Network Configuration":
