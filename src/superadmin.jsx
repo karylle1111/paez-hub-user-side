@@ -118,12 +118,6 @@ function SuperadminOverview({hub,sync,syncHistory,governance,onNavigate}) {
   </div>;
 }
 
-function SuperadminNotifications({alerts,unread,filter,onFilter,onReadAll,onClear,onOpen}) {
-  return <NotificationFeed items={alerts.map(alert=>({...alert,group:"Today",unread:unread.includes(alert.id)}))}
-    topic="about your hub" filter={filter} onFilter={onFilter} onReadAll={onReadAll} onClear={onClear} onOpen={onOpen}/>;
-
-}
-
 function SuperadminTabs({section,tabs,page,onNavigate}) {
   return <nav className="superadmin-tabs" aria-label={`${section} pages`}>
     {tabs.map(([destination,label=destination])=><button key={destination} type="button"
@@ -156,7 +150,7 @@ function SuperadminProfile({sync,onNavigate,onRequestLogout,onInvite,onAccountSe
           <PortalSetting label="Activity logs" description="Review activity" onClick={()=>onNavigate(superadminHome)}/>
           <PortalSetting label="Invite staff" description="Create an invite code" onClick={onInvite} dialog/>
         </div>
-        <div className="admin-mobile-only"><AdminButton tone="plain" aria-haspopup="dialog" onClick={onRequestLogout}>Sign out</AdminButton></div>
+        <AdminButton tone="primary superadmin-settings-signout" aria-haspopup="dialog" onClick={onRequestLogout}>Sign out</AdminButton>
       </AdminCard>
       </div>
     </div>
@@ -166,15 +160,22 @@ function SuperadminProfile({sync,onNavigate,onRequestLogout,onInvite,onAccountSe
 function SuperadminInvite({onCreate,onClose}) {
   const [code,setCode] = React.useState("");
   const [error,setError] = React.useState("");
+  const [busy,setBusy] = React.useState(false);
 
-  function submit(event) {
+  async function submit(event) {
     event.preventDefault();
+    if(busy)return;
     const fields = new FormData(event.currentTarget);
     const email = fields.get("email").trim().toLowerCase();
     if (!acceptsEmail(fields.get("role"),email)) return setError(emailDomainMessage(fields.get("role")));
-    const inviteCode = onCreate(fields.get("role"),email);
-    if (!inviteCode) return setError("An account already exists for that email.");
-    setCode(inviteCode);
+    setBusy(true);
+    setError("");
+    try {
+      const inviteCode=await onCreate(fields.get("role"),email);
+      if(!inviteCode)setError("An account already exists for that email.");
+      else setCode(inviteCode);
+    } catch {setError("Could not generate an invite code. Try again while connected to the Hub.");}
+    finally {setBusy(false);}
   }
 
   return <>
@@ -191,8 +192,8 @@ function SuperadminInvite({onCreate,onClose}) {
         <AdminField label="Portal role"><select name="role"><option>Admin</option><option>Superadmin</option></select></AdminField>
         {error && <p className="staff-invite-error" role="alert">{error}</p>}
       </div>
-      <div className="admin-buttons"><AdminButton type="submit" tone="primary">Create invite</AdminButton>
-        <AdminButton tone="plain" onClick={onClose}>Cancel</AdminButton></div>
+      <div className="admin-buttons"><AdminButton type="submit" tone="primary" disabled={busy}>Create invite</AdminButton>
+        <AdminButton tone="plain" disabled={busy} onClick={onClose}>Cancel</AdminButton></div>
     </form>}
   </>;
 }
@@ -248,21 +249,42 @@ function SuperadminActions({actions,onSelect,actionDisabled=()=>false,label="Act
   </div>;
 }
 
-function SuperadminPortal({hub,sync,syncHistory,onSyncPending,onRequestLogout,onCreateInvite,governance}) {
+function SuperadminPortal({hub,sync,syncHistory,onSyncPending,onRequestLogout,onCreateInvite,governance,notificationHistory}) {
   const [page,setPage] = React.useState(superadminHome);
   const [panel,setPanel] = React.useState(null);
-  const [unread,setUnread] = React.useState(["failed"]);
-  const [cleared,setCleared] = React.useState(false);
+  const [supportReport,setSupportReport] = React.useState(null);
   const [filter,setFilter] = React.useState("All");
   const dialog = React.useRef(null);
   const [section,,tabs=[]] = superadminPrimary.find(([, , destinations])=>destinations.some(([destination])=>page===destination)) ?? [];
   const moreIsCurrent = superadminMoreSections.some(([label])=>section===label);
-  const alerts = cleared || !sync.failed ? [] : [{
-    id:"failed",category:"Synchronization",title:"Sync needs review",
-    detail:sync.failed===1 ? "1 record failed to sync." : sync.failed+" records failed to sync.",
-    icon:"sync",label:"View sync snapshot",destination:superadminSync
-  }];
-  const unreadCount = alerts.filter(alert=>unread.includes(alert.id)).length;
+  const updates=notificationDetails([
+    ...governance.reports.map(item=>({
+      id:"report-"+item.id,category:"Support and feedback",title:(item.kind==="Feedback" ? "New feedback: " : "New bug report: ")+item.summary,
+      detail:item.reporter+" · "+item.role,label:"Open support and feedback",when:item.time,destination:"Support triage",reportId:item.id
+    })),
+    ...(sync.runs || []).map(batch=>({
+      id:"sync-"+batch.time,category:"Synchronization",title:batch.failed ? "Sync batch needs review" : "Sync batch completed",
+      detail:batch.hub+" · "+batch.by+" · "+batch.count+" synced, "+batch.failed+" failed or conflicted",
+      label:"Open Hubs & Sync",when:batch.time,destination:superadminSync
+    })),
+    ...(sync.failed && !sync.runs?.[0]?.failed ? [{
+      id:"failed-sync-"+sync.failed,category:"Synchronization",title:"Sync needs review",
+      detail:sync.failed+" failed or conflicted records",label:"Open Hubs & Sync",destination:superadminSync
+    }] : []),
+    ...governance.logs.flatMap(item=>{
+      if(["Auto-archived class","Purged expired classes","Purged expired accounts"].includes(item.action))return [{
+        id:item.id,category:"Data lifecycle",title:item.action,
+        detail:item.action==="Auto-archived class" ? item.detail : item.detail+" "+(item.action.endsWith("classes") ? "classes" : "accounts"),
+        when:item.time,label:"View archives",destination:item.action.endsWith("accounts") ? "Users & Academic Structure" : "Class archives"
+      }];
+      if(["Demote access","Suspend account"].includes(item.action))return [{
+        id:item.id,category:"People & access",title:item.action==="Demote access" ? "Role demotion" : "Account suspended",
+        detail:item.name+" · "+item.detail,when:item.time,label:"Open people directory",destination:"Users & Academic Structure"
+      }];
+      return [];
+    })
+  ]);
+  const notifications=useNotificationFeed(updates,"Superadmin:"+governance.actor,notificationHistory);
 
   React.useEffect(()=>{
     if (panel && !dialog.current.open) dialog.current.showModal();
@@ -275,6 +297,7 @@ function SuperadminPortal({hub,sync,syncHistory,onSyncPending,onRequestLogout,on
 
   function navigate(destination) {
     close();
+    if(destination!=="Support triage")setSupportReport(null);
     setPage(destination);
     window.scrollTo(0,0);
   }
@@ -309,7 +332,7 @@ function SuperadminPortal({hub,sync,syncHistory,onSyncPending,onRequestLogout,on
       </div>
     </nav>
     <main className="admin-main">
-      <WorkspaceHeader portal="Superadmin Portal" title={page} unread={unreadCount}
+      <WorkspaceHeader portal="Superadmin Portal" title={page} unread={notifications.unread}
         current={page===superadminNotifications} onOpen={()=>navigate(superadminNotifications)}/>
       {tabs.length > 1 && <SuperadminTabs key={section} section={section} tabs={tabs} page={page} onNavigate={navigate}/>}
       <div key={page} className="portal-page-content">
@@ -319,13 +342,13 @@ function SuperadminPortal({hub,sync,syncHistory,onSyncPending,onRequestLogout,on
         page==="Class archives" ? <ClassArchive {...governance}/> :
         page==="Cloud & Storage" ? <InfrastructureSettings hub={hub} sync={sync} materials={governance.materials}
           backup={governance.backupSnapshots[page]} onBackup={()=>governance.previewBackup(page)}/> :
-        page==="Support triage" ? <SupportDesk {...governance}/> :
+        page==="Support triage" ? <SupportDesk {...governance} initialReport={supportReport}/> :
         page===superadminProfile ? <SuperadminProfile sync={sync} onNavigate={navigate} onRequestLogout={onRequestLogout}
           onInvite={()=>setPanel("Invite staff")} account={governance.accounts[governance.actor]} email={governance.actor}
           onAccountSettings={setPanel}/> :
-        page===superadminNotifications ? <SuperadminNotifications alerts={alerts} unread={unread} filter={filter}
-          onFilter={setFilter} onReadAll={()=>setUnread([])} onClear={()=>setPanel("Clear notifications")}
-          onOpen={alert=>{setUnread(items=>items.filter(id=>id!==alert.id));navigate(alert.destination);}}/> : null}
+        page===superadminNotifications ? <NotificationFeed items={notifications.items} filter={filter}
+          topic="Governance, support, and sync updates" onFilter={setFilter} onReadAll={notifications.markAllRead} onClear={()=>setPanel("Clear notifications")}
+          onOpen={item=>{notifications.markRead(item.id);if(item.reportId)setSupportReport(item.reportId);if(item.destination)navigate(item.destination);}}/> : null}
       </div>
     </main>
     <dialog ref={dialog} className="admin-dialog superadmin-modal"
@@ -349,7 +372,7 @@ function SuperadminPortal({hub,sync,syncHistory,onSyncPending,onRequestLogout,on
         <h2 id="superadmin-dialog-title">Clear all notifications?</h2>
         <div className="superadmin-modal-card">This clears the notification list in this preview.</div>
         <div className="admin-buttons">
-          <AdminButton tone="primary" onClick={()=>{setCleared(true);setUnread([]);close();}}>Clear all</AdminButton>
+          <AdminButton tone="primary" onClick={()=>{notifications.clear();close();}}>Clear all</AdminButton>
           <AdminButton tone="plain" onClick={close}>Cancel</AdminButton>
         </div>
       </>}

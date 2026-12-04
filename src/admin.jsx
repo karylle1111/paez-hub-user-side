@@ -1,9 +1,9 @@
 const demoClasses = [
-  ["IT","IT Core – Networking","STEM-A","NET-101",9],
-  ["GP","General Physics 1","STEM-A","PHYS-101",0],
-  ["GC","General Chemistry 1","STEM-B","CHEM-101",0],
-  ["BM","Business Mathematics","ABM-A","BMATH-101",0],
-].map((entry,index)=>[...entry,{grade:"Grade 11",strand:entry[2].split("-")[0],
+  ["IT","IT Core – Networking","Section A","NET-101",9],
+  ["GP","General Physics 1","Section A","PHYS-101",0],
+  ["GC","General Chemistry 1","Section B","CHEM-101",0],
+  ["BM","Business Mathematics","Section C","BMATH-101",0],
+].map((entry,index)=>[...entry,{grade:"Grade 11",strand:"Academic",
   faculty:index===0 ? "Prof. Jaime Santos" : undefined,description:index===0 ? "Learn the basics of IP addressing and routing." : undefined,
   createdAt:Date.now()}]);
 const demoClassStudents = [
@@ -12,7 +12,7 @@ const demoClassStudents = [
   ["JC","Cruz, Jevon","Submitted","Submitted · 10:51 AM"],
   ["AD","Dela Cruz, Anna","In progress","Question 9 of 20"],
   ["KM","Ramos, Karylle","Submitted","Submitted · 10:38 AM"],
-  ["PR","Reyes, Paolo","Locked","Switched apps 3 times"],
+  ["PR","Reyes, Paolo","Locked","Assessment tab hidden three times"],
   ["LS","Santiago, Lea","Not started","Not started"],
   ["JV","Villanueva, Joel","In progress","Question 17 of 20"],
 ].map(([initials,name,status,detail],index)=>({initials,name,status,detail,number:"DEMO-"+(110+index),email:"student-"+(index+1)+"@example.invalid"}));
@@ -50,17 +50,19 @@ const settingIcons={
   "Change Password":"15abd8c5-c55d-4bd7-9894-b9f183971365.svg",
   "Admins & Permissions":"paez-nav-profile.svg",
   "Activity logs":"paez-records.svg",
-  "Invite staff":"paez-plus.svg"
+  "Invite staff":"paez-nav-profile.svg",
+  "Academic Details":"paez-nav-classes.svg",
+  "Exemption requests":"paez-records.svg"
 };
-function PortalSetting({label,description,onClick,dialog=false}) {
+function PortalSetting({label,description,onClick,dialog=false,icon=settingIcons[label]}) {
   return <button className="portal-setting" type="button" onClick={onClick} aria-haspopup={dialog ? "dialog" : undefined}>
-    <span className="portal-setting-icon"><img src={"/assets/"+settingIcons[label]} alt=""/></span>
+    <span className="portal-setting-icon"><img src={"/assets/"+icon} alt=""/></span>
     <span className="portal-setting-copy"><strong>{label}</strong><small>{description}</small></span>
     <span className="portal-chevron" aria-hidden="true"/>
   </button>;
 }
-function PortalDetails({rows}) {
-  return <dl className="portal-details">{rows.map(([label,value])=><div key={label}>
+function PortalDetails({rows,compact=false}) {
+  return <dl className={"portal-details"+(compact ? " portal-details-compact" : "")}>{rows.map(([label,value])=><div key={label}>
     <dt>{label}</dt><dd>{value ?? "—"}</dd>
   </div>)}</dl>;
 }
@@ -72,12 +74,16 @@ function ProfileInformation({profile,email,role,status,uuid,verified,onVerificat
   ];
   return <AdminCard>
     <PortalPanelHeading label="Profile details" title="Account Information"/>
-    <PortalDetails rows={rows.map(([label,value])=>[label,value || "—"])}/>
+    <PortalDetails compact rows={rows.map(([label,value])=>[label,value || "—"])}/>
     <PortalSetting label="Email Verification" description={verified ? "Email address verified" : "Review your email verification status"} onClick={onVerification} dialog/>
   </AdminCard>;
 }
-function AdminField({label,children,...props}) {
-  return <label className="admin-field"><span>{label}</span>{children || <input {...props}/>}</label>;
+function AdminField({label,children,editable=false,...props}) {
+  const control=children || <input {...props}/>;
+  return <label className="admin-field"><span>{label}</span>{editable ? <span className="account-editable-control">{control}
+    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true">
+      <path d="m4 16-1 5 5-1L20 8l-4-4L4 16Zm10-10 4 4"/>
+    </svg></span> : control}</label>;
 }
 function AdminStats({values,onSelect}) {
   return <div className="admin-stats">{values.map(([label,total,color])=>{
@@ -93,22 +99,143 @@ function AdminStudent({student,detail,children}) {
   </div>;
 }
 
+function MonitorStatus({status}) {
+  const tone=status==="Locked" ? "absent" : ["Submitted","Unlocked","Active","Visible again","Reviewed"].includes(status) ? "present" : "";
+  return <span className={"admin-pill "+tone}>{status}</span>;
+}
+
+function isClassFaculty(details,email,name,demo) {
+  return Boolean(details && (details.facultyKey ? details.facultyKey===email : demo || (name && details.faculty===name)));
+}
+
+function updateTabIntervals(events,hidden,time,outcome,id) {
+  const last=events.at(-1);
+  const open=last && last.endedAt==null;
+  if(hidden) return open ? events : [...events,{id,hiddenAt:time}];
+  if(!open)return events;
+  return [...events.slice(0,-1),{...last,endedAt:Math.max(last.hiddenAt,time),outcome}];
+}
+
+function demoTabActivity() {
+  const time=Date.now();
+  const student=demoClassStudents.find(person=>person.status==="Locked");
+  return {[student.number]:{[demoExamId]:[
+    {id:"demo-tab-1",hiddenAt:time-40000,endedAt:time-32000,outcome:"Visible again"},
+    {id:"demo-tab-2",hiddenAt:time-27000,endedAt:time-15000,outcome:"Visible again"},
+    {id:"demo-tab-3",hiddenAt:time-8000,endedAt:time-8000,outcome:"Attempt locked"}
+  ]}};
+}
+
+const tabEventTime = new Intl.DateTimeFormat("en-PH",{dateStyle:"medium",timeStyle:"medium",timeZone:"Asia/Manila"});
+function timeAway(milliseconds) {
+  const seconds=Math.max(0,Math.floor(milliseconds/1000));
+  const parts=[[Math.floor(seconds/3600),"h"],[Math.floor(seconds%3600/60),"m"],[seconds%60,"s"]];
+  return parts.filter(([value])=>value>0).map(([value,unit])=>value+unit).join(" ") || (milliseconds>0 ? "<1s" : "0s");
+}
+
+function TabSwitchingPage({assessment,assessments,catalog,students,activity,clock,onAssessment,onReview}) {
+  const [filter,setFilter]=React.useState("All students");
+  const [selectedId,setSelectedId]=React.useState(null);
+  const timelineHeading=React.useRef(null);
+  React.useEffect(()=>{if(selectedId)timelineHeading.current?.focus();},[selectedId]);
+  if(!assessment)return <AdminCard><PortalPanelHeading title="Tab switching"/><EmptyState kind="monitor"/></AdminCard>;
+
+  const roster=students.map(student=>{
+    const events=activity[student.number]?.[assessment.id] || [];
+    const last=events.at(-1);
+    return {...student,events,last,away:last && last.endedAt==null,
+      total:events.reduce((sum,event)=>sum+Math.max(0,(event.endedAt ?? clock)-event.hiddenAt),0)};
+  });
+  const withEvents=roster.filter(student=>student.events.length>0);
+  const awayNow=roster.filter(student=>student.away).length;
+  const visible=filter==="With events" ? withEvents : roster;
+  const selected=roster.find(student=>student.number===selectedId);
+  return <div className="admin-grid admin-monitor">
+    <AdminCard className="admin-live exam-monitor-summary">
+      <PortalPanelHeading label="Assessment" title={assessment.title}/>
+      <p className="exam-monitor-context">{classTitle(catalog[assessment.subject])}</p>
+      {assessments.length>1 && <AdminField label="Switch assessment">
+        <select value={assessment.id} onChange={event=>onAssessment(event.target.value)}>
+          {assessments.map(item=><option key={item.id} value={item.id}>{item.title} · {classTitle(catalog[item.subject])}</option>)}
+        </select>
+      </AdminField>}
+      <AdminStats values={[["Students with events",withEvents.length],["Away now",awayNow]]}/>
+      <p className="exam-monitor-note">Events show when the assessment tab became hidden or visible. The cause is unavailable.</p>
+    </AdminCard>
+    <div className="admin-stack">
+      <AdminCard className="admin-monitor-list">
+        <PortalPanelHeading label={visible.length+" of "+roster.length+" students"} title="Tab activity"/>
+        <SpecTabs tabs={["All students","With events"]} active={filter} onChange={setFilter}/>
+        {filter==="All students" && roster.length>0 && !withEvents.length && <p>No tab-hidden events recorded for this assessment.</p>}
+        {!visible.length ? filter==="With events" ? <p>No tab-hidden events recorded for this assessment.</p> : <EmptyState kind="roster"/> :
+          <ul className="admin-rows">
+            {visible.map(student=><li className="admin-row exam-activity-row" key={student.number}>
+              <div className="exam-activity-student">
+                <span className="admin-avatar" aria-hidden="true">{student.initials}</span><strong>{student.name}</strong>
+              </div>
+              <div className="exam-activity-actions">
+                <MonitorStatus status={student.status}/>
+                {student.away && <MonitorStatus status="Away now"/>}
+              </div>
+              {student.last && <dl className="exam-activity-metrics">
+                <div><dt>Events</dt><dd>{student.events.length}</dd></div>
+                <div><dt>Time away</dt><dd>{timeAway(student.total)}</dd></div>
+                <div><dt>Last hidden</dt><dd>{tabEventTime.format(student.last.hiddenAt)} PHT</dd></div>
+              </dl>}
+              {student.last && <AdminButton tone="plain" aria-label={"View timeline for "+student.name}
+              onClick={()=>{
+                if(selectedId===student.number)timelineHeading.current?.focus();
+                else setSelectedId(student.number);
+                }}>View timeline ›</AdminButton>}
+            </li>)}
+          </ul>}
+      </AdminCard>
+      {selected && <AdminCard className="admin-monitor-list">
+        <header className="portal-panel-heading exam-timeline-heading">
+          <div><AdminLabel>Activity timeline</AdminLabel><h2 ref={timelineHeading} tabIndex={-1}>{selected.name}</h2></div>
+          <AdminButton tone="plain" onClick={()=>setSelectedId(null)}>Close timeline</AdminButton>
+        </header>
+        <ol className="admin-rows">
+          {[...selected.events].reverse().map(event=><li className="admin-row exam-timeline-row" key={event.id}>
+            <div className="exam-timeline-event">
+              <strong>Exam tab hidden</strong>
+              <time dateTime={new Date(event.hiddenAt).toISOString()}>{tabEventTime.format(event.hiddenAt)} PHT</time>
+            </div>
+            <div className="exam-activity-actions">
+              <MonitorStatus status={event.endedAt==null ? "Away now" : event.outcome}/>
+              {event.reviewedAt!=null ? <MonitorStatus status="Reviewed"/> :
+                <AdminButton tone="plain" onClick={()=>onReview(assessment,selected.number,event.id)}>Mark reviewed</AdminButton>}
+            </div>
+            <div className="exam-timeline-duration">
+              <strong>{timeAway((event.endedAt ?? clock)-event.hiddenAt)} away</strong>
+              {event.endedAt!=null && <time dateTime={new Date(event.endedAt).toISOString()}>{tabEventTime.format(event.endedAt)} PHT</time>}
+            </div>
+          </li>)}
+        </ol>
+      </AdminCard>}
+    </div>
+  </div>;
+}
+
 function NotificationBell({unread,current,onOpen}) {
-  return <button type="button" className="admin-notifications-button" aria-label={unread ? "Notifications, "+unread+" unread" : "Notifications"} aria-current={current ? "page" : undefined} onClick={onOpen}><AdminIcon name="Notifications"/></button>;
+  return <button type="button" className="admin-notifications-button" aria-label={unread ? "Notifications, "+unread+" unread" : "Notifications"} aria-current={current ? "page" : undefined} onClick={onOpen}>
+    <AdminIcon name="Notifications"/>{unread>0 && <span className="notification-unread-dot" aria-hidden="true"/>}
+  </button>;
 }
 function WorkspaceHeader({portal,title,unread,current,onOpen,onHome,nodeProps}) {
-  const mark=<img src="/assets/paez-rail-mark.png" alt=""/>;
+  const mark=<img src="/assets/paez-school-seal.jpg" alt="Timoteo Paez Integrated School"/>;
   return React.createElement("header", {
     ...nodeProps,
     className:["admin-header","portal-header",nodeProps?.className].filter(Boolean).join(" ")
   },
-  onHome ? <button type="button" className="admin-mobile-mark" aria-label="Portal home" onClick={onHome}>{mark}</button> :
-    <span className="admin-mobile-mark">{mark}</span>,
+  onHome ? <button type="button" className="portal-header-seal" aria-label="Portal home" onClick={onHome}>{mark}</button> :
+    <span className="portal-header-seal">{mark}</span>,
   <div className="portal-header-identity"><p>{portal}</p><h1>{title}</h1></div>,
   <div className="admin-header-actions"><NotificationBell unread={unread} current={current} onOpen={onOpen}/></div>);
 }
-function useNotificationFeed(entries,scope) {
-  const [history,setHistory]=React.useState({});
+function useNotificationFeed(entries,scope,sharedHistory) {
+  const localHistory=React.useState({});
+  const [history,setHistory]=sharedHistory || localHistory;
   const {read=[],dismissed=[]}=history[scope] || {};
   const items=entries.filter(entry=>!dismissed.includes(entry.id)).map(entry=>({...entry,unread:!read.includes(entry.id)}));
   const update=(field,ids)=>setHistory(previous=>({...previous,[scope]:{
@@ -122,7 +249,7 @@ function NotificationFeed({items,filter,onFilter,onReadAll,onClear,onOpen,topic}
   const unread=items.filter(item=>item.unread).length;
   const visible=items.filter(item=>filter==="All" || item.unread);
   return <section className="portal-notification-feed">
-    <AdminCard className="admin-hero admin-updates"><div><AdminLabel>Your updates</AdminLabel><h2>Stay in the loop.</h2><p>You have {unread} unread {unread===1 ? "notification" : "notifications"} {topic}.</p></div></AdminCard>
+    <AdminCard className="admin-hero admin-updates"><div><h2>{unread} unread {unread===1 ? "notification" : "notifications"}</h2><p>{topic}</p></div></AdminCard>
     <div className="admin-toolbar"><div className="admin-tabs">{["All","Unread"].map(label=><AdminButton key={label} aria-pressed={filter===label} tone={filter===label ? "primary" : ""} onClick={()=>onFilter(label)}>{label}</AdminButton>)}</div>
       <div className="admin-buttons"><AdminButton tone="plain" disabled={!unread} onClick={onReadAll}>Mark all as read</AdminButton><AdminButton tone="plain" disabled={!items.length} onClick={onClear}>Clear all</AdminButton></div>
     </div>
@@ -130,12 +257,17 @@ function NotificationFeed({items,filter,onFilter,onReadAll,onClear,onOpen,topic}
       const rows=visible.filter(item=>item.group===group);
       const count=rows.filter(item=>item.unread).length;
       return <AdminCard className="admin-notifications" key={group}><div><h2>{group}</h2><small>{count ? count+" unread" : "Already read"}</small></div>
-        {rows.map(item=><article key={item.id} className={item.unread ? "unread" : ""}><small>{item.category}</small><time>{item.time}</time><strong>{item.title}</strong><p>{item.detail}</p><AdminButton tone="plain" onClick={()=>onOpen(item)}>{item.label} &rsaquo;</AdminButton></article>)}
+        {rows.map(item=><article key={item.id} className={item.unread ? "unread" : ""}><small>{item.category}</small>{item.time && <time dateTime={new Date(item.when).toISOString()}>{item.time}</time>}<strong>{item.title}</strong><p>{item.detail}</p>
+          {(item.label || item.unread) && <AdminButton tone="plain" onClick={()=>onOpen(item)}>{item.label ? item.label+" ›" : "Mark as read"}</AdminButton>}</article>)}
       </AdminCard>;
     })}</div> : <AdminCard>No {filter==="Unread" ? "unread " : ""}notifications.</AdminCard>}
   </section>;
 }
-function AdminPortal({demo,hub,sync,onSyncPending,onRequestLogout,catalog,setCatalog,assessments,setAssessments,materials,setMaterials,results,accounts,memberships,accessCodes,clock,inProgress,issue,log,issueCode,account,email,verifyActor,updateAccount}) {
+const recordFields=["grade","strand","section","subject","assessment"];
+const emptyRecordFilters={grade:"",strand:"",section:"",subject:"",assessment:""};
+
+function AdminPortal({demo,hub,sync,onSyncPending,onRequestLogout,catalog,setCatalog,assessments,setAssessments,materials,setMaterials,results,accounts,memberships,accessCodes,clock,inProgress,issue,log,issueCode,account,email,verifyActor,updateAccount,
+  sendExemptionToken,exemptionRequests,reports,attemptLocks,unlockAssessment,notificationHistory,tabActivity,reviewTabEvent}) {
   const [page,setPage] = React.useState("Home");
   const [subject,setSubject] = React.useState(0);
   const [query,setQuery] = React.useState("");
@@ -145,7 +277,7 @@ function AdminPortal({demo,hub,sync,onSyncPending,onRequestLogout,catalog,setCat
   const [unlocked,setUnlocked] = React.useState([]);
   const [examFilter,setExamFilter] = React.useState("All");
   const [notificationFilter,setNotificationFilter] = React.useState("All");
-  const [recordAssessment,setRecordAssessment] = React.useState(demo ? demoExamId : "");
+  const [recordFilters,setRecordFilters]=React.useState(emptyRecordFilters);
   const [files,setFiles] = React.useState([]);
   const [materialTargets,setMaterialTargets] = React.useState([null]);
   const [materialTitle,setMaterialTitle] = React.useState("");
@@ -156,27 +288,39 @@ function AdminPortal({demo,hub,sync,onSyncPending,onRequestLogout,catalog,setCat
   const title = page==="Students" && selected ? "Student actions" : page;
   const facultyName=account?.name || (demo ? "Demo faculty" : "");
   const selectedClass=catalog[subject];
-  const [,className,section,classCode] = selectedClass || [];
-  const recordStrand=selectedClass?.[5].strand;
   const classLabel = classTitle(selectedClass);
   const activeClasses=catalog.map((entry,index)=>({entry,index})).filter(({entry})=>classLifecycle(entry,clock)==="Active");
   const classWorkspace = adminClassTabs.includes(page);
-  const activeNav = classWorkspace || ["Upload material","New assessment","Material preview"].includes(page) ? "Classes" : page==="Exam Monitor" ? "Home" : page;
-  const recordedAssessment=assessments.find(item=>item.id===recordAssessment);
-  const assessmentName=recordedAssessment?.title || recordAssessment;
-  const records = recordedAssessment?.subject===subject ? Object.entries(results).flatMap(([student,items])=>{
-    const result=items[recordAssessment];
-    const sampleName=demo ? demoClassStudents.find(item=>item.number===student)?.name : undefined;
-    return result ? [[accounts[student]?.name || sampleName || (demo && student==="demo" ? demoStudent.name : student),
-      result.score+"/"+result.total,result.expired ? "Timed out" : "Submitted"]] : [];
-  }) : [];
+  const activeNav = classWorkspace || ["Upload material","New assessment","Material preview"].includes(page) ? "Classes" :
+    ["Exam Monitor","Tab Switching"].includes(page) ? "Home" : page;
+  const recordClasses=catalog.flatMap((entry,index)=>["Active","Archived"].includes(classLifecycle(entry,clock)) ?
+    [{grade:entry[5].grade,strand:normalizeStrand(entry[5].strand),section:entry[2],subject:String(index),entry}] : []);
+  const recordOptions=index=>recordClasses.filter(row=>recordFields.slice(0,index).every(name=>!recordFilters[name] || row[name]===recordFilters[name]));
+  const recordSubjects=new Set(recordOptions(4).map(row=>Number(row.subject)));
+  const recordAssessments=assessments.filter(item=>item.state==="Published" && item.id && recordSubjects.has(item.subject));
+  const recordedAssessment=recordAssessments.find(item=>item.id===recordFilters.assessment);
+  const assessmentName=recordedAssessment?.title || "All assessments";
+  const records=recordAssessments.filter(item=>!recordFilters.assessment || recordedAssessment===item).flatMap(item=>
+    Object.entries(results).flatMap(([student,items])=>{
+      const result=items[item.id];
+      if(!result)return [];
+      const entry=catalog[item.subject];
+      const sampleName=demo ? demoClassStudents.find(person=>person.number===student)?.name : undefined;
+      return [{id:item.id+"-"+student,name:accounts[student]?.name || sampleName || (demo && student==="demo" ? demoStudent.name : student),
+        entry,title:item.title,score:result.score+"/"+result.total,state:result.expired ? "Timed out" : "Submitted"}];
+    }));
+  const ownsClass=index=>isClassFaculty(catalog[index]?.[5],email,facultyName,demo);
+  const tabAssessments=assessments.filter(item=>item.state==="Published" && ownsClass(item.subject) &&
+    ["Active","Archived"].includes(classLifecycle(catalog[item.subject],clock)));
   const liveAssessments=assessments.filter(item=>item.state==="Published" && classLifecycle(catalog[item.subject],clock)==="Active" &&
     clock>=scheduleTime(item.start) && clock<assessmentClosing(item));
-  const monitorAssessment=(page==="Home" ? null : assessments.find(item=>item.id===monitorId)) || liveAssessments[0];
+  const monitorAssessment=page==="Tab Switching" ? tabAssessments.find(item=>item.id===monitorId) || tabAssessments[0] :
+    (page==="Home" ? null : assessments.find(item=>item.id===monitorId)) || liveAssessments[0];
   const activeCode=Object.values(accessCodes).find(code=>code.kind==="pin" && clock>=code.start && clock<code.end && classLifecycle(catalog[code.subject],clock)==="Active");
   const sessionClass=catalog[liveAssessments[0]?.subject ?? activeCode?.subject];
-  const examTitle=monitorAssessment ? monitorAssessment.title+" · "+(liveAssessments.includes(monitorAssessment) ? "Active" :
-    clock>=assessmentClosing(monitorAssessment) ? "Closed" : "Scheduled") : "Assessment monitor";
+  const monitorStatus=monitorAssessment && (liveAssessments.includes(monitorAssessment) ? "Active" :
+    clock>=assessmentClosing(monitorAssessment) ? "Closed" : "Scheduled");
+  const examTitle=monitorAssessment ? monitorAssessment.title+" · "+monitorStatus : "Assessment monitor";
   const trimmedTitle = materialTitle.trim();
   const currentMaterial = materials.find(item=>item.title===preview?.title && item.subject===preview?.subject);
   function rosterFor(index) {
@@ -195,24 +339,52 @@ function AdminPortal({demo,hub,sync,onSyncPending,onRequestLogout,catalog,setCat
   const visibleRoster=classRoster.filter(student=>student.name.toLowerCase().includes(query.trim().toLowerCase()));
   const monitorStudents=monitorAssessment ? classRosterFor(monitorAssessment.subject).map(student=>{
     const result=results[student.number]?.[monitorAssessment.id];
-    const locked=demo && monitorAssessment.id===demoExamId && student.status==="Locked" && !unlocked.includes(student.number);
+    const lock=attemptLocks[student.number]?.[monitorAssessment.id];
+    const locked=(lock && !lock.unlockedAt) || (demo && monitorAssessment.id===demoExamId && student.status==="Locked" && !unlocked.includes(student.number));
     const inSession=inProgress[monitorAssessment.id]?.includes(student.number) ||
       (demo && monitorAssessment.id===demoExamId && unlocked.includes(student.number));
-    const state=result ? "Submitted" : locked ? "Locked" : inSession ? "In progress" : "Not started";
-    return {...student,status:state,detail:result ? result.score+"/"+result.total : locked ? student.detail : state};
+    const state=result ? "Submitted" : locked ? "Locked" : inSession ? "In progress" : lock?.unlockedAt ? "Unlocked" : "Not started";
+    return {...student,status:state,detail:result ? result.score+"/"+result.total : locked ? lock?.reason || student.detail : state};
   }) : [];
-  const adminUpdates=assessments.filter(item=>item.state==="Published").flatMap(item=>{
-    const submissions=Object.values(results).flatMap(entries=>entries[item.id] ? [entries[item.id]] : []);
-    if(!submissions.length)return [];
-    const time=Math.max(...submissions.map(result=>result.submittedAt));
-    if(!Number.isFinite(time))return [];
-    return [{id:JSON.stringify([item.id,time,submissions.length]),category:"Assessment submissions",title:item.title,
-      detail:submissions.length+(submissions.length===1 ? " student submitted" : " students submitted")+" · "+classTitle(catalog[item.subject]),
-      label:"Open assessment monitor",group:postedDate(time),time:timestamp(time)+" PHT",assessmentId:item.id,sortTime:time}];
-  }).sort((a,b)=>b.sortTime-a.sortTime);
-  if(sync.failed)adminUpdates.unshift({id:"failed-sync-"+sync.failed,category:"Synchronization",title:"Sync needs review",
-    detail:sync.failed+(sync.failed===1 ? " record failed to sync." : " records failed to sync."),label:"View sync status",group:"Updates"});
-  const notifications=useNotificationFeed(adminUpdates,email);
+  const teacherRequests=exemptionRequests.filter(item=>ownsClass(item.subject));
+  const adminUpdates=notificationDetails([
+    ...assessments.filter(item=>item.state==="Published" && ownsClass(item.subject)).flatMap(item=>{
+      const roster=classRosterFor(item.subject);
+      const submissions=roster.flatMap(student=>results[student.number]?.[item.id] ? [results[student.number][item.id]] : []);
+      const end=scheduleTime(item.end);
+      const subject=classTitle(catalog[item.subject]);
+      const allSubmitted=roster.length>0 && submissions.length===roster.length;
+      const submittedByClose=submissions.filter(result=>result.submittedAt<=end).length;
+      return [
+        ...roster.flatMap(student=>{
+          const lock=attemptLocks[student.number]?.[item.id];
+          if(!lock)return [];
+          return [...lock.history,lock].map(event=>({id:"locked-"+item.id+"-"+student.number+"-"+event.time,category:"Urgent assessment alert",title:"Student locked out: "+student.name,
+            detail:subject+" · "+item.title+" · "+event.reason,label:"Monitor students",when:event.time,
+            assessmentId:item.id,monitorFilter:lock.draft && !lock.unlockedAt ? "Locked" : "All"}));
+        }),
+        ...(allSubmitted ? [{id:"all-submitted-"+item.id,category:"Assessment submissions",title:"All students submitted: "+item.title,
+          detail:subject+" · "+submissions.length+"/"+roster.length+" submitted",label:"Open records",when:Math.max(...submissions.map(result=>result.submittedAt)),recordsId:item.id}] : []),
+        ...(!item.closedAt && clock>=end ? [{id:"auto-closed-"+item.id,category:"Assessments",title:"Assessment auto-closed: "+item.title,
+          detail:subject+" · "+submittedByClose+" submitted, "+(roster.length-submittedByClose)+" missing",
+          label:"Open records",when:end,recordsId:item.id}] : [])
+      ];
+    }),
+    ...teacherRequests.map(item=>({id:"exemption-"+item.id,category:"Exemption requests",title:"Exemption request: "+item.studentName,
+      detail:classTitle(catalog[item.subject])+" · "+(assessments.find(assessment=>assessment.id===item.assessmentId)?.title || "Assessment"),
+      label:"Review request",when:item.time,requestId:item.id})),
+    ...reports.filter(item=>item.reporterKey===email && item.role==="Admin").flatMap(item=>
+      (item.statusUpdates || []).filter(change=>change.status!=="Open").map(change=>({
+        id:"report-"+item.id+"-"+change.time,category:"Support",title:"Bug report "+change.status.toLowerCase()+": "+item.summary,
+        detail:"BUG-"+String(item.number).padStart(3,"0")+" · Updated by "+change.by,when:change.time
+      }))),
+    ...(sync.pending ? [{id:"pending-sync-"+sync.pending+"-"+(sync.lastSyncedAt || ""),category:"Synchronization",title:"Records waiting to sync",
+      detail:sync.pending+" local records waiting to sync to the Cloud Vault · "+(sync.lastSyncedAt ? "Last synced "+timestamp(sync.lastSyncedAt)+" PHT" : "No previous sync"),
+      label:"Open Profile → Sync All"}] : []),
+    ...(sync.failed ? [{id:"failed-sync-"+sync.failed,category:"Synchronization",title:"Sync needs review",
+      detail:sync.failed+" failed to sync.",label:"View sync status"}] : [])
+  ]);
+  const notifications=useNotificationFeed(adminUpdates,"Admin:"+email,notificationHistory);
 
   React.useEffect(()=>{
     if(dialog && !dialogRef.current.open) dialogRef.current.showModal();
@@ -239,24 +411,33 @@ function AdminPortal({demo,hub,sync,onSyncPending,onRequestLogout,catalog,setCat
   }
   function open(name,student=null) { setDialog({name,student}); }
   function complete(name,value) { setDialog({name,value}); }
-  function selectRecordClass(index) {
-    setSubject(index);
-    setRecordAssessment(demo && index===0 ? demoExamId : "");
+  function filterRecords(field,value) {
+    const index=recordFields.indexOf(field);
+    setRecordFilters(previous=>Object.fromEntries(recordFields.map((key,i)=>[key,i<index ? previous[key] : i===index ? value : ""])));
   }
-  const recordGrade=selectedClass?.[5].grade;
-  const recordClasses=catalog.map((entry,index)=>({entry,index})).filter(({entry})=>["Active","Archived"].includes(classLifecycle(entry)));
   function exportRecords(fields) {
     if(!records.length)return;
     const format=fields.get("format");
-    const csv = ["Grade,Section,Subject,Assessment,Student,Score,Status",...records.map(([name,score,state])=>
-      [recordGrade,section,className,assessmentName,name,score,state].map(csvCell).join(","))].join("\r\n");
+    const csv = ["Grade,Section,Subject,Assessment,Student,Score,Status",...records.map(({entry,title,name,score,state})=>
+      [entry[5].grade,entry[2],entry[1],title,name,score,state].map(csvCell).join(","))].join("\r\n");
     const url = URL.createObjectURL(new Blob([csv],{type:"text/csv;charset=utf-8"}));
     const link = document.createElement("a");
     link.href=url;
-    link.download=classCode+"-"+format+".csv";
+    link.download=(recordFilters.subject ? catalog[Number(recordFilters.subject)][3] : "assessment-records")+"-"+format+".csv";
     link.click();
     setTimeout(()=>URL.revokeObjectURL(url),1000);
     setDialog(null);
+  }
+  function chooseMaterialFiles(event,append) {
+    const chosen=Array.from(event.currentTarget.files);
+    event.currentTarget.value="";
+    if(!chosen.length)return;
+    const next=append ? [...files,...chosen] : chosen;
+    if(next.length>3 || next.some(item=>!/\.pdf$/i.test(item.name) || (item.type && item.type!=="application/pdf") || item.size>20971520 || !item.size)){
+      setStatus("Choose up to 3 PDF files, each at most 20 MB.");
+      return;
+    }
+    setFiles(next);
   }
   async function publishMaterial(event) {
     event.preventDefault();
@@ -280,14 +461,24 @@ function AdminPortal({demo,hub,sync,onSyncPending,onRequestLogout,catalog,setCat
     setEditingAssessment(item || null);
     go("New assessment");
   }
+  function canEditAssessment(item) {
+    return item.state==="Draft" || (ownsClass(item.subject) && clock<scheduleTime(item.start) && !inProgress[item.id]?.length &&
+      !Object.values(results).some(entries=>entries[item.id]) && !Object.values(attemptLocks).some(entries=>entries[item.id]?.draft));
+  }
   function storeAssessment(draft,publish) {
     const {targets,...fields}=draft;
+    if(editingAssessment?.state==="Published" && !canEditAssessment(editingAssessment)){
+      go("Assessments");
+      setStatus("This assessment has started. Its settings can no longer be changed.");
+      return;
+    }
     if(publish && targets.some(index=>classLifecycle(catalog[index])!=="Active"))return;
     const assessment = {
       ...fields,
       ...(publish ? {} : {targets}),
       title:draft.title.trim(),
-      state:publish ? "Published" : "Draft"
+      state:publish ? "Published" : "Draft",
+      ...(publish ? {publishedAt:editingAssessment?.publishedAt || Date.now()} : {})
     };
     const saved=publish ? targets.map((subject,index)=>({...assessment,subject,id:index===0 ? assessment.id : crypto.randomUUID()})) : [assessment];
     setAssessments(items=>{
@@ -305,6 +496,27 @@ function AdminPortal({demo,hub,sync,onSyncPending,onRequestLogout,catalog,setCat
       setStatus("Assessment draft saved.");
     }
   }
+  function openRecords(id) {
+    setRecordFilters({...emptyRecordFilters,assessment:id});
+    go("Records");
+  }
+  function canRelease(item) {
+    return item?.scoreRelease==="manual" && ownsClass(item.subject) && !item.releasedAt && Object.values(results).some(entries=>entries[item.id]);
+  }
+  function releaseScores(item) {
+    if(!canRelease(item))return;
+    const releasedAt=Date.now();
+    setAssessments(items=>items.map(current=>current.id===item.id ? {...current,releasedAt} : current));
+    log("Released assessment scores",item.title);
+    setDialog(null);
+    setStatus("Assessment scores released.");
+  }
+  function openStudentAction(name,student) {
+    if(name==="Unlock Student"){
+      const choices=assessments.filter(item=>item.subject===subject && attemptLocks[student.number]?.[item.id]?.draft && !attemptLocks[student.number][item.id].unlockedAt);
+      setDialog({name,student,assessment:choices.length===1 ? choices[0] : null,choices});
+    } else open(name,student);
+  }
   const tabs = (items,active,choose) => <div className="admin-tabs">{items.map(item=>
     <AdminButton key={item} tone={item===active?"primary":""} aria-pressed={item===active} onClick={()=>choose(item)}>{item}</AdminButton>)}</div>;
   const back = (label,destination) => <AdminButton tone="admin-back" onClick={()=>go(destination)}>‹ {label}</AdminButton>;
@@ -315,11 +527,24 @@ function AdminPortal({demo,hub,sync,onSyncPending,onRequestLogout,catalog,setCat
   const progress=<progress value={submittedCount} max={enrollment || 1} aria-label="Students who submitted"/>;
   const showExamPreview=(filter,total)=>setDialog({name:"Exam Monitor",filter,total});
   const closeExam=<AdminButton tone="danger" disabled={!liveAssessments.includes(monitorAssessment)} onClick={()=>open("Close examination")}>Force Close Exam</AdminButton>;
+  const canViewTabActivity=tabAssessments.includes(monitorAssessment);
+  const studentsWithTabActivity=canViewTabActivity ? monitorStudents.filter(student=>tabActivity[student.number]?.[monitorAssessment.id]?.length).length : 0;
+  const openTabActivity=()=>{setMonitorId(monitorAssessment.id);go("Tab Switching");};
+  const visibleMonitorStudents=monitorStudents.filter(student=>examFilter==="All" || student.status===examFilter);
+  const monitorNavigation=<div className="exam-monitor-navigation">
+    {back("Home","Home")}
+    {canViewTabActivity && <nav className="admin-tabs" aria-label="Exam monitor views">
+      <AdminButton tone={page==="Exam Monitor" ? "primary" : "plain"} aria-current={page==="Exam Monitor" ? "page" : undefined}
+        onClick={()=>{if(page!=="Exam Monitor"){setMonitorId(monitorAssessment.id);go("Exam Monitor");}}}>Student progress</AdminButton>
+      <AdminButton tone={page==="Tab Switching" ? "primary" : "plain"} aria-current={page==="Tab Switching" ? "page" : undefined}
+        onClick={()=>{if(page!=="Tab Switching")openTabActivity();}}>Tab switching</AdminButton>
+    </nav>}
+  </div>;
   const quickActions = [["Generate Access Code",()=>open("Generate access code")],["Upload Material",()=>go("Upload material")],["New Assessment",()=>startAssessment()]];
   const nav = name => <button key={name} type="button" onClick={()=>go(name)} aria-current={activeNav===name?"page":undefined}>
     <span><AdminIcon name={name}/></span>{name}</button>;
   const studentActions = student => <div className="admin-student-actions">
-    {["Issue Exemption Token","Unlock Student","Contact"].map(name=><AdminButton key={name} onClick={()=>open(name,student)}>{name}</AdminButton>)}
+    {["Issue Exemption Token","Unlock Student","Contact"].map(name=><AdminButton key={name} onClick={()=>openStudentAction(name,student)}>{name}</AdminButton>)}
   </div>;
   const intro = (heading,description) => <AdminCard className="admin-intro"><h2>{heading}</h2><p>{description}</p></AdminCard>;
   let content;
@@ -336,14 +561,17 @@ function AdminPortal({demo,hub,sync,onSyncPending,onRequestLogout,catalog,setCat
           <AdminCard className="admin-live"><AdminLabel>Live assessment status</AdminLabel>{monitorAssessment ? <><h2>{examTitle}</h2>{progress}<p className="admin-mobile-only">{submittedCount} / {enrollment} Students Submitted</p>
             <div className="admin-desktop-only"><AdminStats values={monitorStats} onSelect={showExamPreview}/></div>
             <div className="admin-buttons">
-            <AdminButton tone="plain" onClick={()=>{setMonitorId(monitorAssessment.id);go("Exam Monitor");}}>Monitor students</AdminButton>{closeExam}
+            <AdminButton tone="plain" onClick={()=>{setMonitorId(monitorAssessment.id);go("Exam Monitor");}}>Monitor students</AdminButton>
+            {canViewTabActivity && <AdminButton tone="plain" onClick={openTabActivity}>Tab switching</AdminButton>}{closeExam}
           </div></> : <EmptyState kind="monitor"/>}</AdminCard>
         </div>
       </>;
       break;
     case "Classes":
       content=<><div><AdminButton tone="primary" onClick={()=>open("Create class")}>Create class</AdminButton></div><div className="admin-grid admin-classes">{catalog.map((entry,index)=>classLifecycle(entry)==="Active" && <button key={entry[3]} className="admin-class" onClick={()=>{setSubject(index);go("Students");}}>
-        <span className="admin-avatar">{entry[0]}</span><div><small>{entry[5].grade} · {entry[5].strand} · {entry[2]}</small><h2>{entry[1]}</h2>{entry[5].description && <p>{entry[5].description}</p>}{entry[5].day && <p>{entry[5].day} · {entry[5].start}–{entry[5].end} PHT</p>}<p>{entry[4]} enrolled students</p><p>Class code {entry[3]}</p></div><span className="admin-mobile-only">›</span>
+        <span className="admin-avatar">{entry[0]}</span><div><small>{entry[5].grade} · {normalizeStrand(entry[5].strand)} · {entry[2]}</small><h2>{entry[1]}</h2>{entry[5].description && <p>{entry[5].description}</p>}
+          {classSchedule(entry[5]).map(({day,start,end})=><p key={day+start}>{day} · {start}–{end} PHT</p>)}
+          <p>{entry[4]} enrolled students</p><p>Class code {entry[3]}</p></div><span className="admin-mobile-only">›</span>
       </button>)}</div>{!activeClasses.length && <AdminCard><EmptyState kind="classes"/></AdminCard>}</>;
       break;
     case "Students":
@@ -351,8 +579,9 @@ function AdminPortal({demo,hub,sync,onSyncPending,onRequestLogout,catalog,setCat
         <input className="admin-search" aria-label="Search student name" placeholder="Search student name..." value={query} onChange={event=>{setQuery(event.target.value);setSelected(null);}}/>
         <div className="admin-rows">{visibleRoster.map(student=>
           <div className="admin-student-entry" key={student.number}>
-            <AdminStudent student={student}><button className="admin-more" aria-label={"Actions for "+student.name} aria-expanded={selected===student} onClick={()=>setSelected(selected===student?null:student)}>···</button></AdminStudent>
-            {selected===student && studentActions(student)}
+            <AdminStudent student={student}><button type="button" className="admin-more" aria-label={"Actions for "+student.name} aria-expanded={selected===student.number}
+              onClick={()=>setSelected(selected===student.number ? null : student.number)}>···</button></AdminStudent>
+            {selected===student.number && studentActions(student)}
           </div>)}
         {!classRoster.length ? <EmptyState kind="roster"/> : !visibleRoster.length && <p>No students match this search.</p>}</div>
       </AdminCard>;
@@ -368,26 +597,41 @@ function AdminPortal({demo,hub,sync,onSyncPending,onRequestLogout,catalog,setCat
       content=<AdminCard className="admin-list admin-resource-list"><AdminButton tone="outline" onClick={()=>startAssessment()}>+ New assessment</AdminButton>
         <div className="admin-rows">{assessments.filter(item=>item.subject===subject).map((item,index)=>{
           const state=item.state==="Published" ? clock<scheduleTime(item.start) ? "Scheduled" : clock<assessmentClosing(item) ? "Active" : "Closed" : item.state;
-          return <div key={item.id ?? index} className="admin-row admin-resource"><strong>{item.state==="Draft" ? <button type="button" aria-label={"Edit draft: "+(item.title || "Untitled assessment")} onClick={()=>startAssessment(item)}>{item.title || "Untitled assessment"}</button> :
-            item.state==="Published" ? <button type="button" onClick={()=>{setMonitorId(item.id || null);go("Exam Monitor");}}>{item.title}</button> : item.title}</strong><span className="admin-detail">{item.state==="Draft" ? "Continue editing" : item.type}</span><span className="admin-pill">{state}</span></div>;
+          const monitor=()=>{setMonitorId(item.id);go("Exam Monitor");};
+          return <div key={item.id ?? index} className="admin-row admin-resource admin-assessment-row">
+            <strong><button type="button" onClick={item.state==="Draft" ? ()=>startAssessment(item) : monitor}>{item.title || "Untitled assessment"}</button></strong>
+            <span className="admin-detail">{item.state==="Draft" ? "Continue editing" : item.type}</span>
+            <div className="admin-row-actions"><span className="admin-pill">{state}</span>
+              <SuperadminActions label={"Actions for "+(item.title || "Untitled assessment")}
+                actions={[...(canEditAssessment(item) ? ["Edit assessment"] : []),
+                  ...(item.state==="Published" ? ["Monitor students","View records"] : []),...(canRelease(item) ? ["Release scores"] : [])]}
+                onSelect={action=>{
+                  if(action==="Edit assessment")startAssessment(item);
+                  if(action==="Monitor students")monitor();
+                  if(action==="View records")openRecords(item.id);
+                  if(action==="Release scores")setDialog({name:"Release scores",assessment:item});
+                }}/>
+            </div>
+          </div>;
         })}{!assessments.some(item=>item.subject===subject) && <EmptyState kind="assessments"/>}</div>
       </AdminCard>;
       break;
     case "Records":
       content=<>
         <AdminCard className="admin-record-filters"><AdminLabel>Filter &amp; export</AdminLabel><div>
-          <AdminField label="Grade level"><select value={recordGrade || ""} onChange={event=>selectRecordClass(recordClasses.find(({entry})=>entry[5].grade===event.target.value).index)}><option value="" disabled>Select grade</option>{schoolGrades.map(grade=><option key={grade} disabled={!recordClasses.some(({entry})=>entry[5].grade===grade)}>{grade}</option>)}</select></AdminField>
-          <AdminField label="Strand"><select value={recordStrand || ""} onChange={event=>selectRecordClass(recordClasses.find(({entry})=>entry[5].grade===recordGrade && entry[5].strand===event.target.value).index)}><option value="" disabled>Select strand</option>{schoolStrands.map(strand=><option key={strand} disabled={!recordClasses.some(({entry})=>entry[5].grade===recordGrade && entry[5].strand===strand)}>{strand}</option>)}</select></AdminField>
-          <AdminField label="Section"><select value={section || ""} onChange={event=>selectRecordClass(recordClasses.find(({entry})=>entry[5].grade===recordGrade && entry[5].strand===recordStrand && entry[2]===event.target.value).index)}><option value="" disabled>Select section</option>{[...new Set(recordClasses.filter(({entry})=>entry[5].grade===recordGrade && entry[5].strand===recordStrand).map(({entry})=>entry[2]))].map(group=><option key={group}>{group}</option>)}</select></AdminField>
-          <AdminField label="Subject"><select value={selectedClass ? subject : ""} onChange={event=>selectRecordClass(Number(event.target.value))}><option value="" disabled>Select subject</option>{recordClasses.filter(({entry})=>entry[5].grade===recordGrade && entry[5].strand===recordStrand && entry[2]===section).map(({entry,index})=><option value={index} key={entry[3]}>{entry[1]}</option>)}</select></AdminField>
-          <AdminField label="Assessment"><select value={recordedAssessment?.subject===subject ? recordAssessment : ""} onChange={event=>setRecordAssessment(event.target.value)}><option value="">Select an assessment</option>
-            {assessments.filter(item=>item.subject===subject&&item.id&&item.state==="Published").map(item=><option key={item.id} value={item.id}>{item.title}</option>)}</select></AdminField>
+          {recordFields.map((field,index)=><AdminField label={["Grade level","Strand","Section","Subject","Assessment"][index]} key={field}>
+            <select value={recordFilters[field]} onChange={event=>filterRecords(field,event.target.value)}><option value="">All</option>
+              {field==="assessment" ? recordAssessments.map(item=><option key={item.id} value={item.id}>{item.title} · {classTitle(catalog[item.subject])}</option>) :
+                field==="subject" ? recordOptions(index).map(row=><option key={row.subject} value={row.subject}>{classTitle(row.entry)}</option>) :
+                [...new Set(recordOptions(index).map(row=>row[field]))].filter(Boolean).map(value=><option key={value}>{value}</option>)}
+            </select>
+          </AdminField>)}
           <AdminButton tone="success" disabled={!records.length} onClick={()=>open("Export records")}>Download CSV Spreadsheet</AdminButton>
         </div></AdminCard>
         <AdminCard><AdminLabel>Live data</AdminLabel><h2>Preview Results</h2>
           {records.length>0 && <div className="admin-record-scroll" role="region" aria-label="Assessment results" tabIndex={0}>
             <table className="admin-table"><thead><tr>{["Student","Subject","Assessment","Score","Status"].map(value=><th scope="col" key={value}>{value}</th>)}</tr></thead>
-              <tbody>{records.map(([name,score,state],index)=><tr key={index}><th scope="row">{name}</th><td>{className}</td><td>{assessmentName}</td><td>{score}</td><td><span className={"admin-pill "+(state==="Passed"?"present":"")}>{state}</span></td></tr>)}</tbody></table>
+              <tbody>{records.map(({id,name,entry,title,score,state})=><tr key={id}><th scope="row">{name}</th><td>{classTitle(entry)}</td><td>{title}</td><td>{score}</td><td><span className="admin-pill">{state}</span></td></tr>)}</tbody></table>
           </div>}
           {!records.length && <EmptyState kind="records"/>}
         </AdminCard>
@@ -412,6 +656,8 @@ function AdminPortal({demo,hub,sync,onSyncPending,onRequestLogout,catalog,setCat
             <AdminCard><PortalPanelHeading label="Security & access" title="Account Settings"/>
               <div className="admin-rows">
                 {accountSettings.filter(([label])=>label!=="Email Verification").map(([label,description])=><PortalSetting key={label} label={label} description={description} onClick={()=>open(label)} dialog/>)}
+                <PortalSetting label="Exemption requests" description={teacherRequests.filter(item=>!item.approvedAt).length+" awaiting review"}
+                  onClick={()=>open("Exemption requests")} dialog/>
               </div>
               <ProfileActionButtons onReport={issue} onSignOut={onRequestLogout}/>
             </AdminCard>
@@ -420,28 +666,51 @@ function AdminPortal({demo,hub,sync,onSyncPending,onRequestLogout,catalog,setCat
       </>;
       break;
     case "Exam Monitor":
-      content=<>{back("Home","Home")}<div className="admin-grid admin-monitor">
-        <AdminCard className="admin-live"><AdminLabel>Live assessment status</AdminLabel><h2>{examTitle}</h2>{progress}<p>{submittedCount} / {enrollment} Students Submitted</p>
-          <AdminStats values={monitorStats} onSelect={showExamPreview}/>
-          <div className="admin-desktop-only">{closeExam}</div>
+      content=<>{monitorNavigation}<div className="admin-grid admin-monitor">
+        <AdminCard className="admin-live exam-monitor-summary">
+          <PortalPanelHeading label="Assessment" title={monitorAssessment?.title || "Assessment monitor"}/>
+          {monitorAssessment ? <>
+            <div className="exam-monitor-context">
+              <span>{classTitle(catalog[monitorAssessment.subject])}</span>
+              <MonitorStatus status={monitorStatus}/>
+            </div>
+            <div className="exam-monitor-progress"><span>{submittedCount} of {enrollment} students submitted</span>{progress}</div>
+            <AdminStats values={monitorStats} onSelect={showExamPreview}/>
+            {canViewTabActivity && <p className="exam-monitor-note">{studentsWithTabActivity} {studentsWithTabActivity===1 ? "student" : "students"} with tab-hidden events</p>}
+            <div className="admin-buttons">
+              {canRelease(monitorAssessment) && <AdminButton tone="primary" onClick={()=>setDialog({name:"Release scores",assessment:monitorAssessment})}>Release scores</AdminButton>}
+              {closeExam}
+            </div>
+          </> : <EmptyState kind="monitor"/>}
         </AdminCard>
-        <AdminCard className="admin-monitor-list">{tabs(["All","Submitted","In progress","Not started","Locked"],examFilter,setExamFilter)}
-          <div className="admin-rows">{monitorStudents
-            .filter(student=>examFilter==="All" || student.status===examFilter).map(student=><AdminStudent key={student.number} student={student} detail={student.detail}>
-              <div className="admin-row-actions">{student.status==="Locked" && <AdminButton tone="primary" onClick={()=>open("Unlock Student",student)}>Unlock</AdminButton>}<span className={"admin-pill "+(student.status==="Locked"?"absent":student.status==="Submitted"?"present":"")}>{student.status}</span></div>
+        <AdminCard className="admin-monitor-list">
+          <PortalPanelHeading label={visibleMonitorStudents.length+" of "+enrollment+" students"} title="Student roster"/>
+          {tabs(["All","Submitted","In progress","Not started","Locked","Unlocked"],examFilter,setExamFilter)}
+          <div className="admin-rows">{visibleMonitorStudents.map(student=><AdminStudent key={student.number} student={student} detail={student.detail}>
+              <div className="admin-row-actions">{student.status==="Locked" && <AdminButton tone="primary" onClick={()=>
+                setDialog({name:"Unlock Student",student,assessment:monitorAssessment,choices:[monitorAssessment]})}>Unlock</AdminButton>}<MonitorStatus status={student.status}/></div>
             </AdminStudent>)}
-            {!monitorStudents.some(student=>examFilter==="All" || student.status===examFilter) && <p>No students in this view.</p>}
+            {!visibleMonitorStudents.length && <p>No students in this view.</p>}
           </div>
         </AdminCard>
-      </div><div className="admin-mobile-only admin-center">{closeExam}</div></>;
+      </div></>;
+      break;
+    case "Tab Switching":
+      content=<>{monitorNavigation}
+        <TabSwitchingPage key={monitorAssessment?.id} assessment={monitorAssessment} assessments={tabAssessments}
+          catalog={catalog} students={monitorStudents} activity={tabActivity} clock={clock}
+          onAssessment={setMonitorId} onReview={reviewTabEvent}/>
+      </>;
       break;
     case "Notifications":
-      content=<NotificationFeed items={notifications.items} topic="about your classes" filter={notificationFilter}
+      content=<NotificationFeed items={notifications.items} topic="Classroom, support, and sync updates" filter={notificationFilter}
         onFilter={setNotificationFilter} onReadAll={notifications.markAllRead}
         onClear={()=>open("Clear notifications")} onOpen={item=>{
           notifications.markRead(item.id);
-          if(item.assessmentId){setMonitorId(item.assessmentId);go("Exam Monitor");}
-          else go("Profile");
+          if(item.assessmentId){setMonitorId(item.assessmentId);go("Exam Monitor");setExamFilter(item.monitorFilter || "All");}
+          else if(item.recordsId)openRecords(item.recordsId);
+          else if(item.requestId){go("Profile");setDialog({name:"Review exemption request",request:teacherRequests.find(request=>request.id===item.requestId)});}
+          else if(item.label)go("Profile");
         }}/>;
       break;
     case "Upload material":
@@ -449,20 +718,17 @@ function AdminPortal({demo,hub,sync,onSyncPending,onRequestLogout,catalog,setCat
         <form className="admin-grid admin-editor" onSubmit={publishMaterial}>
           <AdminCard><AdminLabel>Material details</AdminLabel><MultiClassTarget classes={catalog} values={materialTargets} onChange={setMaterialTargets}/><AdminField label="Material title" name="title" maxLength={99} value={materialTitle} onChange={event=>setMaterialTitle(event.target.value)} required/><AdminField label="Description"><textarea name="description" maxLength={500}/></AdminField></AdminCard>
           <div className="admin-stack"><AdminCard><AdminLabel>PDF documents</AdminLabel><p>Up to 3 PDFs, 20 MB each.</p>
-            {files.map((item,index)=><p key={index}>{item.name} · {(item.size/1024**2).toFixed(1)} MB</p>)}
-            <label className="admin-material-file">
-              {files.length ? "Replace files" : "Choose PDF files"}
-              <input className="visually-hidden" type="file" multiple accept=".pdf,application/pdf" onChange={event=>{
-                const next=Array.from(event.target.files);
-                if(next.length>3 || next.some(item=>!/\.pdf$/i.test(item.name) || (item.type && item.type!=="application/pdf") || item.size>20971520 || !item.size)){
-                  event.target.value="";
-                  setFiles([]);
-                  setStatus("Choose up to 3 PDF files, each at most 20 MB.");
-                  return;
-                }
-                setFiles(next);
-              }}/>
-            </label>
+            {files.map((item,index)=><div className="material-actions" key={index}><p>{item.name} · {(item.size/1024**2).toFixed(1)} MB</p>
+              <AdminButton tone="plain" aria-label={"Remove "+item.name} onClick={()=>setFiles(items=>items.filter((_,i)=>i!==index))}>Remove</AdminButton>
+            </div>)}
+            <div className="admin-buttons">
+              <label className="admin-material-file">{files.length ? "Replace files" : "Choose PDF files"}
+                <input className="visually-hidden" type="file" multiple accept=".pdf,application/pdf" onChange={event=>chooseMaterialFiles(event,false)}/>
+              </label>
+              {files.length>0 && files.length<3 && <label className="admin-material-file admin-material-add">Add files
+                <input className="visually-hidden" type="file" multiple accept=".pdf,application/pdf" onChange={event=>chooseMaterialFiles(event,true)}/>
+              </label>}
+            </div>
           </AdminCard>
           {files.length>0 && materials.some(item=>materialTargets.includes(item.subject)&&item.title===trimmedTitle)&&
             <p className="admin-inset">Publishing will replace the files on the existing material with this title.</p>}
@@ -508,13 +774,31 @@ function AdminPortal({demo,hub,sync,onSyncPending,onRequestLogout,catalog,setCat
     </main>
     <dialog className={dialog?.name==="Clear notifications" ? "portal-dialog" : "admin-dialog"} ref={dialogRef} onCancel={()=>setDialog(null)} aria-labelledby={dialog?.name==="Clear notifications" ? "clear-notifications-title" : "admin-dialog-title"}>
       {dialog?.name==="Create class" ? <CreateClassForm classes={catalog} onCancel={()=>setDialog(null)} onCreate={entry=>{
-        setCatalog(items=>[...items,[...entry.slice(0,5),{...entry[5],faculty:facultyName}]]);log("Created class",classTitle(entry));setDialog(null);
-      }}/> : ["Generate access code","Issue Exemption Token"].includes(dialog?.name) ? <AccessCodeForm classes={catalog} subject={subject}
-        initialKind={dialog.name==="Issue Exemption Token" ? "makeup" : "pin"} onCancel={()=>setDialog(null)} onGenerate={data=>{
-        const code=issueCode(data);
-        if(code)complete(data.kind==="makeup" ? "Exemption token ready" : "Access code ready",{code,detail:classTitle(catalog[data.subject])+" · "+timestamp(data.start)+" – "+timestamp(data.end)+" PHT"});
-        return Boolean(code);
-      }}/> : dialog?.name==="Clear notifications" ? <ClearNotifications onCancel={()=>setDialog(null)}
+        setCatalog(items=>[...items,[...entry.slice(0,5),{...entry[5],faculty:facultyName,facultyKey:email}]]);log("Created class",classTitle(entry));setDialog(null);
+      }}/> : ["Generate access code","Issue Exemption Token"].includes(dialog?.name) ? <AccessCodeForm key={dialog.request?.id || dialog.name}
+        classes={catalog} assessments={assessments} subject={dialog.request?.subject ?? subject}
+        student={dialog.student} request={dialog.request}
+        initialKind={dialog.name==="Issue Exemption Token" ? "makeup" : "pin"} onCancel={()=>setDialog(dialog.request ? {name:"Review exemption request",request:dialog.request} : null)}
+        onGenerate={async data=>{
+          const code=await issueCode(data);
+          complete(data.kind==="makeup" ? "Exemption token ready" : "Access code ready",{
+            code,data,detail:classTitle(catalog[data.subject])+" · "+(assessments.find(item=>item.id===data.assessmentId)?.title || "Class session")+
+              " · "+timestamp(data.start)+" – "+timestamp(data.end)+" PHT"
+          });
+        }}/> : dialog?.name==="Exemption requests" ? <>
+        <h2 id="admin-dialog-title">Exemption requests</h2>
+        {teacherRequests.length ? <div className="admin-rows">{teacherRequests.map(request=><PortalSetting key={request.id}
+          icon="paez-records.svg" label={request.studentName} description={classTitle(catalog[request.subject])+" · "+(request.approvedAt ? "Approved" : "Awaiting review")}
+          onClick={()=>setDialog({name:"Review exemption request",request})} dialog/>)}</div> : <p>No exemption requests yet.</p>}
+        <AdminButton tone="plain" onClick={()=>setDialog(null)}>Done</AdminButton>
+      </> : dialog?.name==="Review exemption request" && dialog.request ? <ExemptionReview request={dialog.request}
+        entry={catalog[dialog.request.subject]} assessment={assessments.find(item=>item.id===dialog.request.assessmentId)}
+        onBack={()=>open("Exemption requests")} onGenerate={()=>setDialog({name:"Issue Exemption Token",request:dialog.request})}/> :
+      dialog?.name==="Release scores" ? <>
+        <h2 id="admin-dialog-title">Release scores?</h2><p>Students will be able to view their scores for {dialog.assessment.title}.</p>
+        <div className="admin-buttons"><AdminButton tone="plain" onClick={()=>setDialog(null)}>Cancel</AdminButton>
+          <AdminButton tone="primary" onClick={()=>releaseScores(dialog.assessment)}>Release scores</AdminButton></div>
+      </> : dialog?.name==="Clear notifications" ? <ClearNotifications onCancel={()=>setDialog(null)}
         onConfirm={()=>{notifications.clear();setDialog(null);}}/> : dialog?.name==="Exam Monitor" ? <>
         <h2 id="admin-dialog-title">Exam Monitor</h2>
         <p><strong>{dialog.filter} · {dialog.total}</strong></p>
@@ -540,11 +824,28 @@ function AdminPortal({demo,hub,sync,onSyncPending,onRequestLogout,catalog,setCat
           setStatus("Account settings updated.");
         }} onClose={()=>setDialog(null)}/>
       </> : dialog && <><AdminLabel>Admin Portal</AdminLabel><h2 id="admin-dialog-title">{dialog.name}</h2>
-        <AdminDialogBody dialog={dialog} classLabel={classLabel} recordAssessment={assessmentName} examTitle={monitorAssessment?.title} onCancel={()=>setDialog(null)}
+        <AdminDialogBody dialog={dialog} classLabel={dialog.name==="Export records" ?
+          classTitle(catalog[recordFilters.subject || recordedAssessment?.subject]) || "All matching classes" :
+          dialog.assessment ? classTitle(catalog[dialog.assessment.subject]) : classLabel}
+          recordAssessment={assessmentName} examTitle={monitorAssessment?.title} onCancel={()=>setDialog(null)}
+          onSendToken={(code,data)=>{
+            if(!sendExemptionToken(code,data))return false;
+            setDialog(null);
+            setStatus("Exemption token sent to the student.");
+            return true;
+          }}
           onComplete={complete} onGo={go} onExport={exportRecords} onCloseExam={()=>{
             if(monitorAssessment){setAssessments(items=>items.map(item=>item.id===monitorAssessment.id ? {...item,closedAt:Date.now()} : item));log("Closed assessment",monitorAssessment.title);}
           }}
-          onUnlock={student=>{if(student.status==="Locked")setUnlocked(items=>items.includes(student.number)?items:[...items,student.number]);}}/>
+          onUnlock={(student,id)=>{
+            const assessment=assessments.find(item=>item.id===id);
+            if(!assessment || !ownsClass(assessment.subject))return false;
+            if(unlockAssessment(assessment,student.number))return true;
+            if(!demo || assessment.id!==demoExamId || !demoClassStudents.some(item=>item.number===student.number && item.status==="Locked") ||
+              unlocked.includes(student.number))return false;
+            setUnlocked(items=>[...items,student.number]);
+            return true;
+          }}/>
       </>}
     </dialog>
     {status && <div className="portal-status" role="status">{status}</div>}
@@ -558,7 +859,8 @@ function AssessmentEditor({initial,catalog,subject,onSave,onExit}) {
   const [step,setStep] = React.useState(0);
   const [draft,setDraft] = React.useState(()=>({
     id:crypto.randomUUID(),title:"",type:assessmentTypes[0],minutes:"30",instructions:"",questions:[],subject,
-    start:"",end:"",asynchronous:true,shuffleQuestions:false,shuffleChoices:false,scoring:"uniform",uniformPoints:"1",...initial,
+    start:"",end:"",asynchronous:true,shuffleQuestions:false,shuffleChoices:false,scoring:"uniform",uniformPoints:"1",
+    scoreRelease:"immediate",releaseAt:"",...initial,
     targets:initial?.targets || [initial?.subject ?? subject]
   }));
   const [error,setError] = React.useState("");
@@ -604,6 +906,10 @@ function AssessmentEditor({initial,catalog,subject,onSave,onExit}) {
       setError("An assessment can contain up to 100 questions.");
       return;
     }
+    if(draft.scoreRelease==="scheduled" && !(scheduleTime(draft.releaseAt)>=scheduleTime(draft.end))) {
+      setError("Schedule score release for the assessment end time or later.");
+      return;
+    }
     if(step===1 && !draft.questions.length) {
       setError("Add at least one question before reviewing.");
       return;
@@ -619,10 +925,12 @@ function AssessmentEditor({initial,catalog,subject,onSave,onExit}) {
   return <section className="admin-stack assessment-editor" aria-labelledby="assessment-editor-heading">
     <div className="admin-buttons assessment-editor-top">
       <AdminButton tone="admin-back" onClick={onExit}>‹ Assessments</AdminButton>
-      <AdminButton tone="plain" disabled={!catalog[draft.subject]} onClick={()=>onSave(draft,false)}>Save draft</AdminButton>
+      {initial?.state!=="Published" && <AdminButton tone="plain" disabled={!catalog[draft.subject]} onClick={()=>onSave(draft,false)}>Save draft</AdminButton>}
     </div>
     <ol className="assessment-steps" aria-label="Assessment creation progress">
-      {steps.map((label,index)=><li key={label} aria-current={step===index ? "step" : undefined}>{label}</li>)}
+      {steps.map((label,index)=><li key={label} aria-current={step===index ? "step" : undefined}>
+        {index<step ? <button type="button" onClick={()=>changeStep(index)}>{label}</button> : label}
+      </li>)}
     </ol>
     <form className="admin-grid admin-editor" onSubmit={submit}>
       <div className="admin-stack">
@@ -647,9 +955,16 @@ function AssessmentEditor({initial,catalog,subject,onSave,onExit}) {
             </fieldset>
             <AdminField label="Scoring"><select value={draft.scoring} onChange={event=>update("scoring",event.target.value)}><option value="uniform">Uniform points</option><option value="custom">Per-question points</option></select></AdminField>
             {draft.scoring==="uniform" && <AdminField label="Points per question" type="number" min="1" step="1" required value={draft.uniformPoints} onChange={event=>update("uniformPoints",event.target.value)}/>}
+            <AdminField label="Score release"><select value={draft.scoreRelease} onChange={event=>update("scoreRelease",event.target.value)}>
+              {Object.entries(releaseLabels).map(([key,label])=><option value={key} key={key}>{label}</option>)}
+            </select></AdminField>
+            {draft.scoreRelease==="scheduled" && <AdminField label="Release date and time (PHT)" type="datetime-local" required
+              min={draft.end || manilaDateTime()} value={draft.releaseAt} onChange={event=>update("releaseAt",event.target.value)}/>}
           </>}
           {step===1 && <p>{totals}</p>}
-          {step===2 && <><h3>{draft.title.trim()}</h3><p>{draft.type} · {draft.asynchronous ? draft.minutes+" minutes · " : ""}{totals}</p><p>{timestamp(scheduleTime(draft.start))} – {timestamp(scheduleTime(draft.end))} PHT</p>{draft.instructions.trim() && <p className="assessment-instructions">{draft.instructions.trim()}</p>}</>}
+          {step===2 && <><h3>{draft.title.trim()}</h3><p>{draft.type} · {draft.asynchronous ? draft.minutes+" minutes · " : ""}{totals}</p><p>{timestamp(scheduleTime(draft.start))} – {timestamp(scheduleTime(draft.end))} PHT</p>
+            <p>Score release · {releaseLabels[draft.scoreRelease]}{draft.scoreRelease==="scheduled" && " · "+timestamp(scheduleTime(draft.releaseAt))+" PHT"}</p>
+            {draft.instructions.trim() && <p className="assessment-instructions">{draft.instructions.trim()}</p>}</>}
         </AdminCard>
         {step===1 && <>
           {draft.questions.map((question,index)=><AdminCard key={question.id} className="assessment-question">
@@ -688,14 +1003,34 @@ function AssessmentEditor({initial,catalog,subject,onSave,onExit}) {
           {step===2 && <p>Students can start during the scheduled window.</p>}
         </AdminCard>
         {error && <p className="assessment-error" role="alert">{error}</p>}
-        <AdminButton type="submit" tone="primary">{["Continue to questions","Review assessment","Publish assessment"][step]}</AdminButton>
+        <AdminButton type="submit" tone="primary">{["Continue to questions","Review assessment",initial?.state==="Published" ? "Save changes" : "Publish assessment"][step]}</AdminButton>
         {step>0 && <AdminButton tone="plain" onClick={()=>changeStep(step-1)}>{step===1 ? "Back to settings" : "Back to questions"}</AdminButton>}
       </div>
     </form>
   </section>;
 }
 
-function AdminDialogBody({dialog,classLabel,recordAssessment,examTitle,onCancel,onComplete,onGo,onExport,onCloseExam,onUnlock}) {
+function ExemptionReview({request,entry,assessment,onBack,onGenerate}) {
+  const [attachment,setAttachment]=React.useState("");
+  React.useEffect(()=>{
+    if(!request.file)return;
+    const url=URL.createObjectURL(request.file);
+    setAttachment(url);
+    return ()=>URL.revokeObjectURL(url);
+  },[request.file]);
+  return <section className="spec-form">
+    <h2 id="admin-dialog-title">Review exemption request</h2>
+    <PortalDetails compact rows={[["Student",request.studentName],["Grade level",request.academic.grade],["Strand",request.academic.strand],
+      ["Section",request.academic.section],["Subject",entry?.[1]],["Assessment",assessment?.title],
+      ["Requested",timestamp(request.time)+" PHT"],["Status",request.approvedAt ? "Approved" : "Awaiting review"]]}/>
+    <div className="admin-inset"><strong>Reason</strong><p>{request.reason}</p></div>
+    {attachment && <a className="admin-button plain" href={attachment} download={request.file.name}>Download {request.file.name}</a>}
+    <div className="admin-buttons"><AdminButton tone="plain" onClick={onBack}>Back to requests</AdminButton>
+      {!request.approvedAt && <AdminButton tone="primary" disabled={!assessment || classLifecycle(entry)!=="Active"} onClick={onGenerate}>Generate token</AdminButton>}</div>
+  </section>;
+}
+
+function AdminDialogBody({dialog,classLabel,recordAssessment,examTitle,onCancel,onComplete,onGo,onExport,onCloseExam,onUnlock,onSendToken}) {
   const {name,student,value} = dialog;
   const [copyStatus,setCopyStatus] = React.useState("");
   React.useEffect(()=>setCopyStatus(""),[dialog]);
@@ -707,14 +1042,21 @@ function AdminDialogBody({dialog,classLabel,recordAssessment,examTitle,onCancel,
     case "Access code ready":
     case "Exemption token ready":
       return <><p>{value.detail}</p><output>{value.code}</output><div className="admin-buttons">
-        <AdminButton tone="plain" onClick={async()=>{try{await navigator.clipboard.writeText(value.code);setCopyStatus("Copied");}catch{setCopyStatus("Select the code to copy it.");}}}>Copy code</AdminButton><AdminButton tone="primary" onClick={onCancel}>Done</AdminButton>
+        <AdminButton tone="plain" onClick={async()=>{try{await navigator.clipboard.writeText(value.code);setCopyStatus("Copied");}catch{setCopyStatus("Select the code to copy it.");}}}>Copy code</AdminButton>
+        {name==="Exemption token ready" && value.data.studentKey && <AdminButton tone="primary"
+          onClick={()=>{if(!onSendToken(value.code,value.data))setCopyStatus("This token expired. Generate a new token.");}}>Send &amp; notify student</AdminButton>}
+        <AdminButton tone="plain" onClick={onCancel}>Done</AdminButton>
       </div><small role="status">{copyStatus}</small></>;
     case "Close examination":
       return form(<p>Close {examTitle}? Students will no longer be able to start it.</p>,
         ()=>{onCloseExam();onComplete("Examination closed",examTitle);},"Close examination","danger filled");
     case "Unlock Student":
-      return form(<>{summary}<p>{student.status==="Locked"?"Allow this student to resume the examination.":"This student has no locked examination in this preview."}</p></>,
-        ()=>{onUnlock(student);onComplete("Student unlocked",student.name);},"Unlock student");
+      return dialog.choices.length ? form(<>{summary}<p>Allow this student to resume their assessment.</p>
+        <AdminField label="Assessment"><select name="assessment" defaultValue={dialog.assessment?.id || ""} required>
+          <option value="" disabled>Select assessment</option>{dialog.choices.map(item=><option key={item.id} value={item.id}>{item.title}</option>)}
+        </select></AdminField>{copyStatus && <p role="alert">{copyStatus}</p>}</>,
+        data=>onUnlock(student,data.get("assessment")) ? onComplete("Student unlocked",student.name) : setCopyStatus("This attempt is no longer locked."),
+        "Unlock student") : <>{summary}<p>This student has no locked assessments in this class.</p><AdminButton tone="plain" onClick={onCancel}>Done</AdminButton></>;
     case "Contact":
       return <>{summary}<AdminLabel>Email address</AdminLabel>
         {student.email ? <a className="admin-button plain" href={"mailto:"+student.email}>{student.email}</a> : <p>No email address on file.</p>}

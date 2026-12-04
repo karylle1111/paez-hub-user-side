@@ -23,7 +23,7 @@ const demoExamId = "demo-midterm";
 const routeMap = Object.fromEntries(PROTOTYPE.flatMap(([, controls]) =>
   controls.flatMap(([id, , reactions]) => reactions.filter(([trigger]) => trigger === "ON_CLICK").map(([, actions]) => [id, actions[0]]))
 ));
-const specialControls = new Set(["264:638","264:872"]);
+const specialControls = new Set(["264:872"]);
 const linkedRows = new Set(["264:559","264:813","264:847","264:859"]);
 const actionNames = /^(button|action button|open class button|return navigation|back(?: to .+)?|choose file|done|cancel|close confirmation|view request status|archive class|open class|(?:un)?mute class notifications|save security questions|update password|submit exemption request|verify and continue|reset password)$/i;
 const textActionNames = /^(return navigation|back(?: to .+)?|cancel|close confirmation|view request status)$/i;
@@ -71,14 +71,14 @@ function DesignNode({ tag, props, slots }) {
   const id=props["data-node-id"];
   const name=props["data-name"];
   if(Object.hasOwn(portalSections,page) && (name==="Header" || name==="Portal header")){
-    const title=page===HOME ? "Welcome, "+(state.studentAccount?.name || "Student") :
+    const title=page===HOME ? "Welcome, "+(state.studentAccount?.profile?.first || state.studentAccount?.name?.split(" ")[0] || "Student")+"!" :
       portalSections[page]===CLASSES ? "Classes" : portalSections[page]===TASKS ? "Assessments" :
       portalSections[page]===PROFILE ? "Profile" : "Notifications";
     return <WorkspaceHeader nodeProps={props} portal="Student Portal" title={title} unread={unread}
       current={page==="264:1612"} onOpen={state.openNotifications} onHome={state.goHome}/>;
   }
   if(name==="Notification Button" || name==="Notifications button")return <div className="admin-header-actions student-notification-trigger"><NotificationBell unread={unread} current={page==="264:1612"} onOpen={state.openNotifications}/></div>;
-  if(id==="264:1633")return <NotificationFeed items={state.notifications.items} topic="from your classes"
+  if(id==="264:1633")return <NotificationFeed items={state.notifications.items} topic="Classes, assessments, and account updates"
     filter={state.filter} onFilter={state.setFilter} onReadAll={state.notifications.markAllRead}
     onClear={()=>state.showOverlay("clear")} onOpen={item=>{state.notifications.markRead(item.id);item.open();}}/>;
   if(id==="264:280")return React.createElement(tag,props,state.homeHero);
@@ -98,7 +98,7 @@ function DesignNode({ tag, props, slots }) {
   if(id==="264:506")return React.createElement(tag,props,state.classHero);
   if(id==="264:519")return React.createElement(tag,props,state.classWork);
   if(id==="264:795")return React.createElement(tag,props,state.profileDetails);
-  if(id==="264:846")return React.createElement(tag,props,accountSettings.filter(([label])=>label!=="Email Verification").map(([label,description])=>
+  if(id==="264:846")return React.createElement(tag,props,[...studentSettings,...accountSettings.filter(([label])=>label!=="Email Verification")].map(([label,description])=>
     <PortalSetting key={label} label={label} description={description} onClick={()=>state.openAccountSettings(label)} dialog/>));
   if(id==="264:1614")return null;
   if(name==="Connection status" || ["264:263","264:401","264:486","264:647","264:767","264:1787","264:1844","264:1885","264:1951"].includes(id)) return null;
@@ -116,7 +116,6 @@ function DesignNode({ tag, props, slots }) {
   if(name==="Text Input"||name==="Password Input"||name==="Dropdown"||name==="Sample input"){
     return <Field id={id} name={name} className={props.className} isClassCode={id==="264:430"||id==="264:1980"}>{slots}</Field>;
   }
-  if(name==="Checkbox") return <input type="checkbox" aria-label="Remember me" className="portal-checkbox" data-node-id={id}/>;
   if(name==="Reason input" || /textarea/i.test(name||"")) return <textarea aria-label="Reason" placeholder={contentText(slots)} className="portal-reason"
     onChange={event=>event.currentTarget.setCustomValidity("")}/>;
 
@@ -139,7 +138,7 @@ function H(tag, props, ...slots) {
   return id ? React.createElement(DesignNode,{key:props.key,tag,props,slots}) : React.createElement(tag,props,...slots);
 }
 
-function DesktopRail({ page, navigate, onRequestLogout }) {
+function DesktopRail({ page, navigate, onRequestLogout, mobile=false }) {
   const section = portalSections[page];
   const tab = (target, label, icon) => {
     const active = target === section;
@@ -151,7 +150,7 @@ function DesktopRail({ page, navigate, onRequestLogout }) {
       {label}
     </button>;
   };
-  return <nav className="desktop-rail" aria-label="Portal navigation">
+  return <nav className={"desktop-rail"+(mobile ? " student-exam-rail" : "")} aria-label="Portal navigation">
     <button type="button" className="desktop-rail-home portal-action" aria-label="Portal home"
       onClick={() => navigate(HOME)}>
       <img src="/assets/paez-rail-mark.png" alt=""/>
@@ -173,7 +172,7 @@ function DesktopRail({ page, navigate, onRequestLogout }) {
 
 function DesktopBrand({role}) {
   return <aside className="desktop-brand">
-    <img className="desktop-brand-art" src="/assets/paez-brand.svg" alt=""/>
+    <img className="desktop-brand-art" src="/assets/paez-school-seal.jpg" alt=""/>
     <div className="desktop-brand-identity">
       <strong>PAEZ</strong>
       <span>{role} Portal</span>
@@ -276,9 +275,11 @@ function Shell() {
   const [reports,setReports]=useWorkspaceState(demo,[]);
   const [logs,setLogs]=useWorkspaceState(demo,[]);
   const [accessCodes,setAccessCodes]=useWorkspaceState(demo,{},()=>({
-    [demoPin]:{subject:0,kind:"pin",...demoWindow}
+    [demoPin]:{subject:0,kind:"pin",assessmentId:demoExamId,...demoWindow}
   }));
-  const [makeupWindows,setMakeupWindows]=useWorkspaceState(demo,{});
+  const [exemptionRequests,setExemptionRequests]=useWorkspaceState(demo,[]);
+  const [attemptLocks,setAttemptLocks]=useWorkspaceState(demo,{});
+  const [tabActivity,setTabActivity]=useWorkspaceState(demo,{},demoTabActivity);
   const [backupSnapshots,setBackupSnapshots]=useWorkspaceState(demo,{});
   const [memberships,setMemberships]=useWorkspaceState(demo,{});
   const [results,setResults]=useWorkspaceState(demo,{},()=>Object.fromEntries(demoClassStudents
@@ -293,10 +294,11 @@ function Shell() {
   const [attempt,setAttempt]=React.useState(null);
   const [assessmentAccess,setAssessmentAccess]=React.useState(null);
   const [studentMaterial,setStudentMaterial]=React.useState(null);
+  const [showClassModules,setShowClassModules]=React.useState(false);
   const [clock,setClock]=React.useState(Date.now);
+  const staffNotificationHistory=useWorkspaceState(demo,{});
   const utilityDialog=React.useRef(null);
   const [signupDetails,setSignupDetails]=React.useState(null);
-  const [exemptionRequest,setExemptionRequest]=React.useState(null);
   const [sync,setSync]=useWorkspaceState(demo,{pending:0,failed:0,lastSyncedAt:null});
   const [syncHistory,setSyncHistory]=useWorkspaceState(demo,[]);
   const [modal,setModal]=React.useState(null);
@@ -309,7 +311,6 @@ function Shell() {
   const [studentMuted,setStudentMuted]=useWorkspaceState(demo,{});
   const [classToArchive,setClassToArchive]=React.useState(null);
   const dialog=React.useRef();
-  const evidence=React.useRef(null);
 
   React.useEffect(()=>{
     document.title = "PAEZ Hub · " + (staffSession || (page===STAFF_SETUP ? "Staff" : page===START ? role : "Student")) + " Portal";
@@ -331,11 +332,17 @@ function Shell() {
       const purgeSet=new Set(purging.map(({index})=>index));
       const archiveSet=new Set(autoArchived.map(({index})=>index));
       setCatalog(items=>items.map((entry,index)=>purgeSet.has(index) ? ["","","",entry[3],0,{purged:true}] :
-        archiveSet.has(index) ? [...entry.slice(0,5),{...entry[5],archivedAt:clock}] : entry));
+        archiveSet.has(index) ? [...entry.slice(0,5),{...entry[5],archivedAt:clock,archivedBy:"System auto-archive"}] : entry));
       if(purgeSet.size) {
         const removed=new Set(assessments.filter(item=>purgeSet.has(item.subject)).map(item=>item.id));
         setAssessments(items=>items.filter(item=>!purgeSet.has(item.subject)));
         setMaterials(items=>items.filter(item=>!purgeSet.has(item.subject)));
+        setExemptionRequests(items=>items.filter(item=>!purgeSet.has(item.subject)));
+        setAccessCodes(items=>Object.fromEntries(Object.entries(items).filter(([,item])=>!purgeSet.has(item.subject))));
+        setAttemptLocks(items=>Object.fromEntries(Object.entries(items).map(([student,locks])=>
+          [student,Object.fromEntries(Object.entries(locks).filter(([id])=>!removed.has(id)))])));
+        setTabActivity(items=>Object.fromEntries(Object.entries(items).map(([student,entries])=>
+          [student,Object.fromEntries(Object.entries(entries).filter(([id])=>!removed.has(id)))])));
         setResults(items=>Object.fromEntries(Object.entries(items).map(([student,submissions])=>[student,Object.fromEntries(Object.entries(submissions).filter(([id])=>!removed.has(id)))])));
       }
       for(const {entry} of autoArchived)log("Auto-archived class",classTitle(entry),"System");
@@ -346,10 +353,33 @@ function Shell() {
       const removeExpiredAccounts=items=>Object.fromEntries(Object.entries(items).filter(([email])=>!emails.has(email)));
       setStaffAccounts(removeExpiredAccounts);
       setMemberships(removeExpiredAccounts);
-      setMakeupWindows(removeExpiredAccounts);
+      setAttemptLocks(removeExpiredAccounts);
+      setTabActivity(removeExpiredAccounts);
       setResults(removeExpiredAccounts);
+      setExemptionRequests(items=>items.filter(item=>!emails.has(item.studentKey)));
       log("Purged expired accounts",String(emails.size),"System");
     }
+  },[clock,demo]);
+  React.useEffect(()=>{
+    const expired=Object.entries(attemptLocks).flatMap(([student,locks])=>Object.entries(locks).flatMap(([id,lock])=>{
+      const draft=lock?.draft;
+      const assessment=assessments.find(item=>item.id===id);
+      if(!draft || draft.deadline>clock || !assessment || results[student]?.[id])return [];
+      return [{student,id,assessment,draft}];
+    }));
+    if(!expired.length)return;
+    setResults(previous=>{
+      const next={...previous};
+      for(const {student,id,assessment,draft} of expired)next[student]={...next[student],
+        [id]:{...gradeAssessment(assessment,draft.questions,draft.responses),expired:true,submittedAt:draft.deadline}};
+      return next;
+    });
+    setAttemptLocks(previous=>{
+      const next={...previous};
+      for(const {student,id} of expired)next[student]={...next[student],[id]:{...next[student][id],draft:null}};
+      return next;
+    });
+    for(const {student,assessment} of expired)log("Submitted timed-out assessment",assessment.title,"Student",staffAccounts[student]?.name);
   },[clock,demo]);
   React.useEffect(()=>{
     const dialog=utilityDialog.current;
@@ -398,18 +428,20 @@ function Shell() {
     const environment=demo ? demoHub.name+" (demo)" : "Local preview";
     setLogs(items=>[{id:crypto.randomUUID(),time:Date.now(),name:nameOverride || (roleOverride==="System" ? "System" : staffAccounts[actor]?.name || role),role,action,detail,environment},...items]);
   }
-  function issueCode(data) {
-    if(classLifecycle(catalog[data.subject])!=="Active")return null;
-    const prefix=data.kind==="makeup" ? "MAKEUP-" : "";
-    let code;
-    for(let i=0;i<100;i++){
-      const candidate=prefix+String(crypto.getRandomValues(new Uint32Array(1))[0]%10000).padStart(4,"0");
-      if(!accessCodes[candidate]) {code=candidate;break;}
-    }
-    if(!code)return null;
+  async function issueCode(data) {
+    if(classLifecycle(catalog[data.subject])!=="Active")throw new Error("Inactive class.");
+    const code=await previewCode(data.kind,{end:data.end,reserved:demo ? demoPin : undefined});
     setAccessCodes(items=>({...items,[code]:data}));
-    log(data.kind==="makeup" ? "Issued makeup token" : "Generated classroom PIN",classTitle(catalog[data.subject]));
+    log(data.kind==="makeup" ? "Generated exemption token" : "Generated session PIN",classTitle(catalog[data.subject]));
     return code;
+  }
+  function sendExemptionToken(code,data) {
+    const now=Date.now();
+    if(!data.studentKey || !data.assessmentId || now>=data.end)return false;
+    setAccessCodes(items=>({...items,[code]:{...items[code],sentAt:now}}));
+    if(data.requestId)setExemptionRequests(items=>items.map(item=>item.id===data.requestId ? {...item,approvedAt:now} : item));
+    log("Sent exemption token",classTitle(catalog[data.subject]));
+    return true;
   }
   const studentKey=actor || "demo";
   const studentClasses=memberships[studentKey] || (demo ? [0] : []);
@@ -418,23 +450,19 @@ function Shell() {
     const classIndex=catalog.findIndex(entry=>entry[3]===normalizedCode);
     const access=accessCodes[normalizedCode] || (classIndex>=0 ? {subject:classIndex,start:0,end:Infinity} : null);
     const now=Date.now();
-    if(!access || access.used || now<access.start || now>=access.end || classLifecycle(catalog[access.subject])!=="Active")return false;
+    if(!access || access.kind==="makeup" || now<access.start || now>=access.end || classLifecycle(catalog[access.subject])!=="Active")return false;
     if(!studentClasses.includes(access.subject)) {
       setMemberships(items=>({...items,[studentKey]:[...studentClasses,access.subject]}));
       setCatalog(items=>items.map((entry,index)=>index===access.subject ? [...entry.slice(0,4),entry[4]+1,entry[5]] : entry));
-    }
-    if(access.kind==="makeup") {
-      setAccessCodes(items=>({...items,[normalizedCode]:{...access,used:true}}));
-      setMakeupWindows(items=>({...items,[studentKey]:{...items[studentKey],[access.subject]:access.end}}));
     }
     log("Redeemed classroom code",classTitle(catalog[access.subject]));
     return access;
   }
 
-  function createStaffInvite(role,email) {
+  async function createStaffInvite(role,email) {
     if (staffSession!=="Superadmin" || !["Admin","Superadmin"].includes(role)) return null;
     if (!acceptsEmail(role,email) || Object.hasOwn(registeredAccounts,email)) return null;
-    const code = "PAEZ-" + crypto.randomUUID().replaceAll("-","").slice(0,16).toUpperCase();
+    const code = await previewCode("invite");
     setStaffInvitations(items=>({...items,[code]:{role,email}}));
     return code;
   }
@@ -467,18 +495,6 @@ function Shell() {
       viewClass(access.subject);
       return;
     }
-    if(id==="264:638"){evidence.current.click();return;}
-    if(id==="264:641") {
-      const input=dialog.current.querySelector('textarea[aria-label="Reason"]');
-      const reason=input.value.trim();
-      if(!reason){
-        input.setCustomValidity("Enter a reason for your exemption request.");
-        input.reportValidity();
-        return;
-      }
-      setExemptionRequest({reason,attachment:evidence.current.files[0]});
-      evidence.current.value="";
-    }
     const [type,nav,target]=routeMap[id]||[];
     if(type==="CLOSE"){setModal(null);return;}
     if(type==="BACK"){navigate(prior);return;}
@@ -500,7 +516,7 @@ function Shell() {
     const passwordDigest=await staffPasswordDigest(fields.password,salt);
     const recoveryHashes=await Promise.all(recovery.map(async ({question,answer})=>({question,digest:await staffPasswordDigest(normalizeRecovery(answer),salt)})));
     const name=profileName(fields);
-    setStaffAccounts(items=>({...items,[email]:{name,profile:accountProfile(fields),role:"Student",user_uuid:crypto.randomUUID(),salt,passwordDigest,recovery:recoveryHashes}}));
+    setStaffAccounts(items=>({...items,[email]:{name,profile:accountProfile(fields),role:"Student",createdAt:Date.now(),user_uuid:crypto.randomUUID(),salt,passwordDigest,recovery:recoveryHashes}}));
     log("Created student account",name,"Student",name);
     setSignupDetails({name,username:email});
     navigate(ACCOUNT_CREATED);
@@ -508,44 +524,100 @@ function Shell() {
   function submitIssue(data) {
     const role=staffSession || "Student";
     const reporter=staffAccounts[actor];
-    setReports(items=>[{...data,id:crypto.randomUUID(),number:items.length+1,reporter:reporter?.name || role,
+    setReports(items=>[{...data,id:crypto.randomUUID(),number:items.length+1,reporter:reporter?.name || role,reporterKey:actor,
       role,section:catalog[studentClasses[0]]?.[2],environment:"Local preview",time:Date.now(),status:"Open",notes:""},...items]);
     log("Submitted issue report",data.kind);
     setUtility(null);
     setNotice("Report sent to Superadmin.");
+  }
+  function requestExemption(data) {
+    if(exemptionRequests.some(item=>item.studentKey===studentKey && item.assessmentId===data.assessmentId && !item.approvedAt))return false;
+    setExemptionRequests(items=>[{...data,id:crypto.randomUUID(),studentKey,
+      studentName:studentAccount?.name || "Student",time:Date.now()},...items]);
+    log("Requested exemption token",classTitle(catalog[data.subject]));
+    setModal("264:1603");
+    return true;
   }
   async function verifyActor(password) {
     const account=staffAccounts[actor];
     return Boolean(account && await staffPasswordDigest(password,account.salt)===account.passwordDigest);
   }
   function finishAssessment(result) {
-    setResults(items=>({...items,[studentKey]:{...items[studentKey],[attempt.id]:{...result,submittedAt:Date.now()}}}));
-    clearAttempt();
+    setResults(items=>({...items,[studentKey]:{...items[studentKey],[attempt.id]:result}}));
+    clearAttempt(result.submittedAt,result.expired ? "Time expired" : "Assessment submitted");
     log("Submitted assessment",attempt.title);
     setUtility("assessment-access");
     window.scrollTo(0,0);
   }
-  function clearAttempt() {
-    if(attempt)setInProgress(items=>({...items,[attempt.id]:(items[attempt.id] || []).filter(key=>key!==studentKey)}));
+  function updateTabActivity(student,id,update) {
+    setTabActivity(items=>{
+      const events=items[student]?.[id] || [];
+      const next=update(events);
+      return next===events ? items : {...items,[student]:{...items[student],[id]:next}};
+    });
+  }
+  function recordTabVisibility(hidden,time,outcome="Visible again") {
+    const eventId=hidden ? crypto.randomUUID() : null;
+    updateTabActivity(studentKey,attempt.id,events=>updateTabIntervals(events,hidden,time,outcome,eventId));
+  }
+  function reviewTabEvent(assessment,student,eventId) {
+    const details=catalog[assessment.subject]?.[5];
+    if(staffSession!=="Admin" || !isClassFaculty(details,actor,staffAccounts[actor]?.name,demo))return;
+    const reviewedAt=Date.now();
+    updateTabActivity(student,assessment.id,events=>events.map(event=>event.id===eventId && event.reviewedAt==null ?
+      {...event,reviewedAt} : event));
+  }
+  function clearAttempt(time=Date.now(),outcome="Attempt ended") {
+    if(attempt){
+      recordTabVisibility(false,time,outcome);
+      setInProgress(items=>({...items,[attempt.id]:(items[attempt.id] || []).filter(key=>key!==studentKey)}));
+    }
     setAttempt(null);
   }
-  function openAssessment(item) {
-    setAssessmentAccess(item);
+  function openAssessment(item,token="") {
+    setAssessmentAccess({id:item.id,token});
     setUtility("assessment-access");
     window.scrollTo(0,0);
   }
-  function startAssessment(item,pin) {
+  function startAssessment(item,code,kind) {
     const now=Date.now();
-    const access=accessCodes[pin];
-    const makeupEnd=makeupWindows[studentKey]?.[item.subject] || 0;
-    const closing=assessmentClosing(item,makeupEnd);
-    const validPin=/^\d{4}$/.test(pin) && access?.kind==="pin" && access.subject===item.subject && now>=access.start && now<access.end;
-    if(item.state!=="Published" || (now>=makeupEnd && !validPin) || now<scheduleTime(item.start) || now>=closing || !studentClasses.includes(item.subject) ||
+    if(item.state!=="Published" || !studentClasses.includes(item.subject) ||
       classLifecycle(catalog[item.subject])!=="Active" || results[studentKey]?.[item.id])return false;
-    setAttempt({...item,closing});
+    const lock=attemptLocks[studentKey]?.[item.id];
+    const saved=lock?.draft ? lock : null;
+    if(saved && !saved.unlockedAt)return false;
+    const access=accessCodes[code];
+    if(!saved && (!/^\d{4}$/.test(code) || access?.kind!==kind || access.subject!==item.subject ||
+      access.assessmentId!==item.id || now<access.start || now>=access.end || access.used || (access.studentKey && access.studentKey!==studentKey)))return false;
+    const closing=saved?.draft.deadline ?? (kind==="makeup" ? access.end : assessmentClosing(item));
+    if(!saved && (now>=closing || (kind==="pin" && now<scheduleTime(item.start))))return false;
+    if(!saved && kind==="makeup")setAccessCodes(items=>({...items,[code]:{...access,used:true}}));
+    if(saved)setAttemptLocks(items=>({...items,[studentKey]:{...items[studentKey],[item.id]:{...saved,draft:null}}}));
+    setAttempt({...item,closing,draft:saved?.draft});
     setInProgress(items=>({...items,[item.id]:[...new Set([...(items[item.id] || []),studentKey])]}));
     setUtility("assessment");
     window.scrollTo(0,0);
+    return true;
+  }
+  function lockAssessment(draft,time) {
+    setAttemptLocks(items=>{
+      const previous=items[studentKey]?.[attempt.id];
+      const history=previous ? [...previous.history,{time:previous.time,reason:previous.reason,
+        unlockedAt:previous.unlockedAt,unlockedBy:previous.unlockedBy}] : [];
+      return {...items,[studentKey]:{...items[studentKey],[attempt.id]:{time,reason:"Assessment tab hidden three times",draft,history}}};
+    });
+    clearAttempt(time,"Attempt locked");
+    setUtility("assessment-access");
+    log("Locked assessment attempt",attempt.title);
+    window.scrollTo(0,0);
+  }
+  function unlockAssessment(item,studentKey) {
+    const current=attemptLocks[studentKey]?.[item.id];
+    if(!current?.draft || current.unlockedAt || results[studentKey]?.[item.id])return false;
+    setAttemptLocks(items=>({...items,[studentKey]:{...items[studentKey],[item.id]:{
+      ...current,unlockedAt:Date.now(),unlockedBy:staffAccounts[actor]?.name || "Your teacher"
+    }}}));
+    log("Unlocked assessment attempt",item.title);
     return true;
   }
   function updateAccount(changes,action) {
@@ -561,21 +633,28 @@ function Shell() {
   const archivedClasses=enrolledClasses.filter(index=>!activeClasses.includes(index));
   const selectedClass=enrolledClasses.includes(activeStudentClass) ? catalog[activeStudentClass] : null;
   const submissions=results[studentKey] || {};
-  const makeup=makeupWindows[studentKey] || {};
+  const studentLocks=attemptLocks[studentKey] || {};
   const classAssessments=assessments.filter(item=>item.state==="Published" && enrolledClasses.includes(item.subject));
   const visibleMaterials=materials.filter(item=>item.visible && item.files?.length && enrolledClasses.includes(item.subject));
   const availableExam=classAssessments.filter(item=>activeClasses.includes(item.subject) && isExam(item) && !submissions[item.id] &&
-    clock>=scheduleTime(item.start) && clock<assessmentClosing(item,makeup[item.subject])).sort((a,b)=>assessmentClosing(a,makeup[a.subject])-assessmentClosing(b,makeup[b.subject]))[0];
+    !studentLocks[item.id] && clock>=scheduleTime(item.start) && clock<assessmentClosing(item)).sort((a,b)=>assessmentClosing(a)-assessmentClosing(b))[0];
   const currentClass=activeClasses.find(index=>Object.values(accessCodes).some(code=>code.kind==="pin" && code.subject===index && clock>=code.start && clock<code.end)) ??
     availableExam?.subject ?? activeClasses[0];
   const latestAssessment=classAssessments.filter(item=>submissions[item.id])
     .sort((a,b)=>submissions[b.id].submittedAt-submissions[a.id].submittedAt)[0];
-  const workProps={catalog,assessments:classAssessments,materials:visibleMaterials,results:submissions,makeup,clock,
+  const workProps={catalog,assessments:classAssessments,materials:visibleMaterials,results:submissions,locks:studentLocks,clock,
     onOpen:openAssessment,onMaterial:openStudentMaterial,attempt};
-  function viewClass(index) {
+  function viewClass(index,modules=false) {
     setActiveStudentClass(index);
+    setShowClassModules(modules);
     navigate(CLASS_DETAIL);
   }
+  React.useEffect(()=>{
+    if(page===CLASS_DETAIL && showClassModules){
+      document.getElementById("class-study-modules")?.focus();
+      setShowClassModules(false);
+    }
+  },[page,showClassModules]);
   function openStudentMaterial(item) {
     setStudentMaterial(item);
     setUtility("study-material");
@@ -618,7 +697,9 @@ function Shell() {
     onOpen={openStudentMaterial}/>;
   const latestResult=latestAssessment ? <button type="button" className="student-result-row" onClick={()=>openAssessment(latestAssessment)}>
     <span><strong>{latestAssessment.title}</strong><small>{classTitle(catalog[latestAssessment.subject])}</small></span>
-    <span><strong>{submissions[latestAssessment.id].score} / {submissions[latestAssessment.id].total}</strong><small>View score ›</small></span>
+    {scoreReleaseTime(latestAssessment,submissions[latestAssessment.id])<=clock ?
+      <span><strong>{submissions[latestAssessment.id].score} / {submissions[latestAssessment.id].total}</strong><small>View score ›</small></span> :
+      <span><small>Score pending ›</small></span>}
   </button> : <EmptyState kind="results"/>;
   const classWork=selectedClass ? <StudentSchoolwork {...workProps} classes={[activeStudentClass]}/> : null;
   const classHero=selectedClass ? <StudentHero label={archivedClasses.includes(activeStudentClass) ? "Archived class" : "Class overview"}
@@ -626,32 +707,71 @@ function Shell() {
     action={()=>navigate(archivedClasses.includes(activeStudentClass) ? ARCHIVED_CLASSES : CLASSES)} actionLabel="All subjects"/> :
     <StudentHero label="Classes" title="Class unavailable" action={()=>navigate(CLASSES)} actionLabel="All subjects"/>;
   const taskBoard=<StudentSchoolwork {...workProps} classes={enrolledClasses} reading={false}/>;
-  const profileDetails=<PortalDetails rows={[
+  const profileDetails=<PortalDetails compact rows={[
     ...(studentAccount?.profile ? [["First name",studentAccount.profile.first],["Middle initial",studentAccount.profile.middle],
       ["Last name",studentAccount.profile.last],["Suffix",studentAccount.profile.suffix],["Gender",studentAccount.profile.sex],
       ["Date of birth",studentAccount.profile.birthdate]] : []),
-    ["Email address",studentAccount?.email],["Account role","Student"],
+    ["Email address",studentAccount?.email],["Grade level",studentAccount?.academic?.grade],
+    ["Strand",normalizeStrand(studentAccount?.academic?.strand)],["Section",studentAccount?.academic?.section],["Account role","Student"],
     ["Account status",demo ? "Demo workspace" : signedInAccount ? "Active" : null],["System UUID",signedInAccount?.user_uuid]
   ].filter(([,value])=>value)}/>;
-  const updates=[
+  const visibleClassUpdates=enrolledClasses.filter(index=>!mutedForStudent.includes(index));
+  const ownRequests=exemptionRequests.filter(item=>item.studentKey===studentKey && enrolledClasses.includes(item.subject));
+  const updates=notificationDetails([
+    ...(studentAccount?.createdAt ? [{
+      id:"student-onboarding",category:"Account setup",title:"Complete your student profile",
+      detail:"Verify your Gmail address and complete your grade level, strand, and section in Account Settings.",
+      label:"Open profile",when:studentAccount.createdAt,open:()=>navigate(PROFILE)
+    }] : []),
     ...visibleMaterials.filter(item=>!mutedForStudent.includes(item.subject)).map(item=>({
-      id:JSON.stringify(["material",item.subject,item.title,item.postedAt]),category:"Study modules",title:item.title,
-      detail:classTitle(catalog[item.subject]),label:"Open module",when:item.postedAt,open:()=>openStudentMaterial(item)
+      id:JSON.stringify(["material",item.subject,item.title,item.postedAt]),category:"Study modules",title:"New module: "+item.title,
+      detail:(catalog[item.subject][5].faculty || "Your teacher")+" · "+classTitle(catalog[item.subject])+" · "+item.files.length+" "+(item.files.length===1 ? "PDF" : "PDFs"),
+      label:"Open study modules",when:item.postedAt,open:()=>viewClass(item.subject,true)
     })),
-    ...classAssessments.filter(item=>!mutedForStudent.includes(item.subject)).flatMap(item=>{
+    ...classAssessments.filter(item=>visibleClassUpdates.includes(item.subject)).flatMap(item=>{
       const result=submissions[item.id];
-      const when=result?.submittedAt ?? scheduleTime(item.start);
-      if(!Number.isFinite(when) || when>clock)return [];
-      return [{id:JSON.stringify([result ? "result" : "assessment",item.id]),category:result ? "Results" : "Assessments",
-        title:item.title,detail:result ? result.score+" / "+result.total+" points" : classTitle(catalog[item.subject]),
-        label:result ? "View score" : "View assessment",when,open:()=>openAssessment(item)}];
+      const release=scoreReleaseTime(item,result);
+      const start=scheduleTime(item.start);
+      const when=item.publishedAt || start;
+      const subject=classTitle(catalog[item.subject]);
+      const faculty=catalog[item.subject][5].faculty || "Your teacher";
+      const lock=studentLocks[item.id];
+      const unlocks=lock ? [...lock.history,lock].filter(event=>event.unlockedAt) : [];
+      return [
+        ...(when<=clock ? [{id:"posted-"+item.id,category:"Assessments",title:"Assessment posted: "+item.title,
+          detail:faculty+" · "+subject+" · "+item.type+" · "+(item.asynchronous ? item.minutes+" min" : "Class session")+
+            " · Closes "+timestamp(assessmentClosing(item))+" PHT",label:"View assessment",when,open:()=>openAssessment(item)}] : []),
+        ...(start<=clock && start>when && start<assessmentClosing(item) ? [{id:"opened-"+item.id,category:"Assessments",title:"Assessment opened: "+item.title,
+          detail:faculty+" · "+subject+" · "+item.type+" · "+(item.asynchronous ? item.minutes+" min" : "Class session")+
+            " · Closes "+timestamp(assessmentClosing(item))+" PHT",label:"View assessment",when:start,open:()=>openAssessment(item)}] : []),
+        ...(release<=clock ? [{id:"score-"+item.id,category:"Results",title:"Score released: "+item.title,
+          detail:subject+" · "+result.score+" / "+result.total+" points",label:"View score",when:release,open:()=>openAssessment(item)}] : []),
+        ...unlocks.map(event=>({id:"unlocked-"+item.id+"-"+event.unlockedAt,category:"Assessment access",title:"Assessment unlocked: "+item.title,
+          detail:(event.unlockedBy || faculty)+" · "+subject,
+          label:result ? "View submission" : "Resume assessment",when:event.unlockedAt,open:()=>openAssessment(item)}))
+      ];
+    }),
+    ...Object.entries(accessCodes).flatMap(([code,access])=>{
+      const item=classAssessments.find(item=>item.id===access.assessmentId);
+      if(access.kind!=="makeup" || !access.sentAt || access.studentKey!==studentKey || !item || !visibleClassUpdates.includes(access.subject))return [];
+      const entry=catalog[access.subject];
+      return [{id:"token-"+code+"-"+access.sentAt,category:"Assessment access",title:"Exemption token issued: "+item.title,
+        detail:(entry[5].faculty || "Your teacher")+" · "+classTitle(entry)+" · "+timestamp(access.start)+" – "+timestamp(access.end)+" PHT",
+        label:"Open assessment with token",when:access.sentAt,open:()=>openAssessment(item,code)}];
+    }),
+    ...visibleClassUpdates.flatMap(index=>{
+      const entry=catalog[index];
+      const {archivedAt,archivedBy}=entry[5];
+      return archivedAt ? [{id:"archived-"+index+"-"+archivedAt,category:"Classes",title:"Class archived: "+classTitle(entry),
+        detail:(archivedBy || "School administration")+" · Read-only",label:"Open class",when:archivedAt,open:()=>viewClass(index)}] : [];
     })
-  ].sort((a,b)=>(b.when || 0)-(a.when || 0)).map(item=>({
-    ...item,group:item.when ? postedDate(item.when) : "Updates",time:item.when ? timestamp(item.when)+" PHT" : ""
-  }));
+  ]);
   const notifications=useNotificationFeed(updates,demo ? "demo" : actor);
   const context={page,action,openNotifications:()=>navigate(page==="264:1612" ? prior : "264:1612"),
-    role,signIn,signupDetails,exemptionRequest,completeSignup,studentAccount,demo,filter,setFilter,notifications,
+    role,signIn,signupDetails,completeSignup,studentAccount,demo,filter,setFilter,notifications,catalog,requestExemption,
+    exemptionOptions:classAssessments.filter(item=>classLifecycle(catalog[item.subject],clock)==="Active" && !submissions[item.id]),
+    exemptionRequests:ownRequests.map(item=>({...item,classLabel:classTitle(catalog[item.subject]),
+      assessmentTitle:assessments.find(assessment=>assessment.id===item.assessmentId)?.title || "Assessment"})),
     validateEmail:address=>acceptsAccountEmail(role,address,staffAccounts[address.toLowerCase()]),
     classList:page===ARCHIVED_CLASSES ? classRows(archivedClasses,"archived") : classRows(activeClasses,"enrolled"),
     archivedCount:archivedClasses.length,enrolledCount:activeClasses.length,homeHero,currentClassCard,homeModules,taskBoard,profileDetails,latestResult,classHero,classWork,
@@ -667,7 +787,9 @@ function Shell() {
     const batch={submissions:Object.values(results).reduce((total,items)=>total+Object.values(items).filter(item=>!item.synced).length,0),
       auditLogs:logs.filter(item=>!item.synced).length,profiles:Object.values(staffAccounts).filter(item=>item.is_synced===0).length,failed:0};
     const recordsBytes=new Blob([JSON.stringify({accounts:staffAccounts,catalog,assessments,results,logs,reports})]).size;
-    setSync(previous=>({...previous,pending:0,failed:0,lastSyncedAt,batch,storage:{recordsBytes}}));
+    setSync(previous=>({...previous,pending:0,failed:0,lastSyncedAt,batch,storage:{recordsBytes},
+      runs:[{time:lastSyncedAt.getTime(),by:staffAccounts[actor]?.name || staffSession || "System",
+        hub:(demo ? demoHub : previous.hub)?.name || "Local preview",count:previous.pending,failed:batch.failed},...(previous.runs || [])]}));
     setLogs(items=>items.map(item=>({...item,synced:true})));
     setResults(items=>Object.fromEntries(Object.entries(items).map(([student,entries])=>[student,Object.fromEntries(Object.entries(entries).map(([id,item])=>[id,{...item,synced:true}]))])));
     setStaffAccounts(items=>Object.fromEntries(Object.entries(items).map(([email,item])=>[email,item.is_synced===0 ? {...item,is_synced:1} : item])));
@@ -689,8 +811,6 @@ function Shell() {
     setClassToArchive(null);
     setFilter("All");
     setSignupDetails(null);
-    setExemptionRequest(null);
-    if(evidence.current)evidence.current.value="";
     setRole("Student");
     navigate(START);
   }
@@ -725,7 +845,7 @@ function Shell() {
         </button>)}
         <button type="button" className="staff-cancel" onClick={()=>setModal(null)}>Cancel</button>
       </section>}
-      {Overlay&&<div className="portal-overlay"><Overlay key={modal}/></div>}
+      {Overlay && (modal==="264:624" ? <Overlay key={modal}/> : <div className="portal-overlay"><Overlay key={modal}/></div>)}
       {modal==="account-recovery" && <AccountRecovery accounts={staffAccounts} role={role} onCancel={()=>setModal(null)} onReset={async(email,password)=>{
         const digest=await staffPasswordDigest(password,staffAccounts[email].salt);
         setStaffAccounts(items=>({...items,[email]:{...items[email],passwordDigest:digest}}));
@@ -745,19 +865,19 @@ function Shell() {
           }}>Archive class</AdminButton>
         </div>
       </section>}
-      <input type="file" className="visually-hidden" ref={evidence} tabIndex={-1} accept=".pdf,.jpg,.jpeg,.png" onChange={e=>{const file=e.target.files[0];if(file)setNotice("Attachment selected: "+file.name);}}/>
     </dialog>
   </State.Provider>;
 
   const showExamAttempt=utility==="assessment" && attempt;
-  const showExamAccess=utility==="assessment-access" && assessmentAccess;
-  const assessmentResult=assessmentAccess && submissions[assessmentAccess.id];
-  const assessmentUnavailable=showExamAccess && (classLifecycle(catalog[assessmentAccess.subject],clock)!=="Active" ||
-    clock>=assessmentClosing(assessmentAccess,makeup[assessmentAccess.subject]));
+  const accessedAssessment=classAssessments.find(item=>item.id===assessmentAccess?.id);
+  const showExamAccess=utility==="assessment-access" && accessedAssessment;
+  const assessmentResult=accessedAssessment && submissions[accessedAssessment.id];
+  const assessmentUnavailable=showExamAccess && classLifecycle(catalog[accessedAssessment.subject],clock)!=="Active";
   const assessmentDetails=showExamAccess && !assessmentResult &&
-    <AssessmentAccess key={assessmentAccess.id} item={assessmentAccess}
-      samplePin={demo && assessmentAccess.id===demoExamId ? demoPin : undefined} hasMakeup={(makeupWindows[studentKey]?.[assessmentAccess.subject] || 0)>clock}
-      unavailable={assessmentUnavailable} onStart={pin=>startAssessment(assessmentAccess,pin)} onClose={()=>setUtility(null)}/>;
+    <AssessmentAccess key={accessedAssessment.id+assessmentAccess.token} item={accessedAssessment}
+      samplePin={demo && accessedAssessment.id===demoExamId ? demoPin : undefined} token={assessmentAccess.token}
+      unavailable={assessmentUnavailable} clock={clock} lock={studentLocks[accessedAssessment.id]}
+      onStart={(code,kind)=>startAssessment(accessedAssessment,code,kind)} onClose={()=>setUtility(null)}/>;
   function leaveExam(target) {
     if(showExamAttempt) {
       setNotice("Submit the assessment before leaving this page.");
@@ -767,17 +887,19 @@ function Shell() {
     navigate(target);
   }
   const examPortal=(showExamAttempt || showExamAccess) && <div className="portal-shell portal-workspace">
-    <DesktopRail page={TASKS} navigate={leaveExam} onRequestLogout={()=>showExamAttempt ? setNotice("Submit the assessment before signing out.") : requestSignOut()}/>
+    <DesktopRail mobile page={TASKS} navigate={leaveExam} onRequestLogout={()=>showExamAttempt ? setNotice("Submit the assessment before signing out.") : requestSignOut()}/>
     <main className="portal-screen portal-workspace student-exam-page">
       <WorkspaceHeader portal="Student Portal" title="Assessments" unread={notifications.unread}
         onOpen={()=>leaveExam("264:1612")} onHome={()=>leaveExam(HOME)}/>
-      {showExamAttempt ? <AssessmentAttempt key={attempt.id} assessment={attempt} subject={classTitle(catalog[attempt.subject])} onComplete={finishAssessment}/> :
-        assessmentResult ? <ExamResult assessment={assessmentAccess} result={assessmentResult} subject={classTitle(catalog[assessmentAccess.subject])}
-          student={studentAccount?.name || (demo ? demoStudent.name : actor)} faculty={catalog[assessmentAccess.subject]?.[5]?.faculty}
+      {showExamAttempt ? <AssessmentAttempt key={attempt.id} assessment={attempt} subject={classTitle(catalog[attempt.subject])}
+          onComplete={finishAssessment} onLock={lockAssessment} onVisibilityChange={recordTabVisibility}/> :
+        assessmentResult ? <ExamResult assessment={accessedAssessment} result={assessmentResult} subject={classTitle(catalog[accessedAssessment.subject])}
+          released={scoreReleaseTime(accessedAssessment,assessmentResult)<=clock}
+          student={studentAccount?.name || (demo ? demoStudent.name : actor)} faculty={catalog[accessedAssessment.subject]?.[5]?.faculty}
           onTasks={()=>leaveExam(TASKS)} onHome={()=>leaveExam(HOME)}/> :
         <ExamPage step={0} backLabel="Back to Tasks" onBack={()=>leaveExam(TASKS)}>
-          <ExamCard><p className="screen-264-1139-p-7">{classTitle(catalog[assessmentAccess.subject])}</p>
-            <h2 className="screen-264-1139-p-12">{assessmentAccess.title}</h2>
+          <ExamCard><p className="screen-264-1139-p-7">{classTitle(catalog[accessedAssessment.subject])}</p>
+            <h2 className="screen-264-1139-p-12">{accessedAssessment.title}</h2>
             {assessmentDetails}
           </ExamCard>
         </ExamPage>}
@@ -789,16 +911,20 @@ function Shell() {
       demo={demo} hub={demo ? demoHub : sync.hub} catalog={catalog} setCatalog={setCatalog} assessments={assessments} setAssessments={setAssessments}
       memberships={memberships} accessCodes={accessCodes} clock={clock} inProgress={inProgress}
       materials={materials} setMaterials={setMaterials} results={results} accounts={staffAccounts}
-      issue={()=>setUtility("issue")} log={log} issueCode={issueCode}
+      issue={()=>setUtility("issue")} log={log} issueCode={issueCode} sendExemptionToken={sendExemptionToken}
+      exemptionRequests={exemptionRequests} reports={reports} attemptLocks={attemptLocks} unlockAssessment={unlockAssessment}
+      tabActivity={tabActivity} reviewTabEvent={reviewTabEvent}
+      notificationHistory={staffNotificationHistory}
       account={signedInAccount} email={actor} verifyActor={verifyActor} updateAccount={updateAccount}/> :
       staffSession==="Superadmin" ? <SuperadminPortal hub={demo ? demoHub : sync.hub} sync={sync} syncHistory={syncHistory} onSyncPending={syncPendingRecords}
         onCreateInvite={createStaffInvite} onRequestLogout={requestSignOut}
+        notificationHistory={staffNotificationHistory}
         governance={{catalog,setCatalog,memberships,accounts:staffAccounts,setAccounts:setStaffAccounts,reports,setReports,logs,log,clock,actor,verifyActor,updateAccount,materials,backupSnapshots,previewBackup}}/> :
       examPortal || studentPortal}
     <dialog className={`admin-dialog spec-utility${utility==="issue" ? " report-dialog" : ""}`} ref={utilityDialog}
       aria-labelledby={utility==="issue" ? "issue-title" : undefined}
       aria-label={utility==="study-material" ? "Study module" : utility || undefined} onCancel={()=>setUtility(null)}>
-      {accountSettings.some(([kind])=>kind===utility) && <section className="spec-form">
+      {[...accountSettings,...studentSettings].some(([kind])=>kind===utility) && <section className="spec-form">
         <h2>{utility}</h2>
         <AccountSettings key={utility} kind={utility} account={signedInAccount} email={actor} verify={verifyActor} onSave={changes=>{
           updateAccount(changes,utility);setUtility(null);setNotice("Account settings updated.");

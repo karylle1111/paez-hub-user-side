@@ -1,7 +1,38 @@
 const accountProfile = ({first,middle,last,suffix,sex,birthdate})=>({first:first.trim(),middle:middle.trim(),last:last.trim(),suffix:suffix.trim(),sex,birthdate});
 const profileName = ({first,middle,last,suffix})=>[first,middle,last,suffix].map(value=>value.trim()).filter(Boolean).join(" ");
 const schoolGrades = ["Grade 11","Grade 12"];
-const schoolStrands = ["ABM","STEM","HUMSS","GAS"];
+const schoolStrands = ["Academic","Technical-Professional"];
+const normalizeStrand = value=>["ABM","STEM","HUMSS","GAS"].includes(value) ? "Academic" : value;
+const sectionPattern = /^[\p{L}\p{N}][\p{L}\p{N} .-]{0,39}$/u;
+const classSchedule = ({schedule,day,start,end})=>schedule || (day ? [{day,start,end}] : []);
+const schoolDays = ["Monday","Tuesday","Wednesday","Thursday","Friday","Saturday","Sunday"];
+const makeupFileLimit = 3*1024*1024;
+const studentSettings = [["Academic Details","Update your grade level, strand, and section"],["Email Verification","Verify your Gmail address"]];
+const releaseLabels = {
+  immediate:"Immediate release",
+  afterClose:"Automatic after end time",
+  scheduled:"Scheduled release after close",
+  manual:"Manual release"
+};
+function scoreReleaseTime(assessment,result) {
+  if(!result)return Infinity;
+  const policy=assessment.scoreRelease;
+  const release=policy==="manual" ? assessment.releasedAt ?? Infinity :
+    policy==="scheduled" ? scheduleTime(assessment.releaseAt) :
+    policy==="afterClose" ? assessmentClosing(assessment) : result.submittedAt;
+  return Math.max(result.submittedAt,release);
+}
+function notificationDetails(entries) {
+  return entries.sort((a,b)=>(b.when || 0)-(a.when || 0)).map(item=>({
+    ...item,group:item.when ? postedDate(item.when) : "Updates",time:item.when ? timestamp(item.when)+" PHT" : ""
+  }));
+}
+async function previewCode(kind,fields={}) {
+  const response=await fetch("/api/preview/codes",{method:"POST",headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({kind,...fields})});
+  if(!response.ok)throw new Error("Code generation is unavailable.");
+  return (await response.json()).code;
+}
 const securityQuestions = [
   "What was the name of your childhood best friend?",
   "What is the nickname only your family uses for you?",
@@ -79,13 +110,13 @@ function MultiClassTarget({classes,values,onChange}) {
 }
 function ClassTarget({classes,value,onChange,exclude=[]}) {
   const rows=classes.flatMap((entry,index)=>classLifecycle(entry)==="Active" && !exclude.includes(index) ?
-    [{index,grade:entry[5].grade,strand:entry[5].strand,subject:entry[1],section:entry[2]}] : []);
+    [{index,grade:entry[5].grade,strand:normalizeStrand(entry[5].strand),subject:entry[1],section:entry[2]}] : []);
   const selected=rows.find(row=>row.index===value);
-  const fields=["grade","strand","subject","section"];
+  const fields=["grade","strand","section","subject"];
   return <div className="assessment-question-fields">{fields.map((field,index)=>{
     const previous=fields.slice(0,index);
     const options=rows.filter(row=>previous.every(key=>row[key]===selected?.[key]));
-    return <AdminField key={field} label={["Grade level","Strand","Subject","Section"][index]}>
+    return <AdminField key={field} label={["Grade level","Strand","Section","Subject"][index]}>
       <select required value={selected?.[field] ?? ""} onChange={event=>{
         const match=options.find(row=>row[field]===event.target.value);
         if(match)onChange(match.index);
@@ -97,8 +128,8 @@ function ClassTarget({classes,value,onChange,exclude=[]}) {
     </AdminField>;
   })}</div>;
 }
-function ScheduleFields({start,end,onStart,onEnd}) {
-  return <><AdminField label="Start date and time (PHT)" name="start" type="datetime-local" min={manilaDateTime()} required value={start} onChange={onStart}/>
+function ScheduleFields({start,end,onStart,onEnd,earliestStart=manilaDateTime()}) {
+  return <><AdminField label="Start date and time (PHT)" name="start" type="datetime-local" min={earliestStart} required value={start} onChange={onStart}/>
     <AdminField label="End date and time (PHT)" name="end" type="datetime-local" min={manilaDateTime()} required value={end} onChange={onEnd}/></>;
 }
 function PasswordEye({visible}) {
@@ -223,7 +254,7 @@ function SignupForm({className,onBack,onCreate,invite}) {
         {field("middle","Middle initial (optional)",{maxLength:2,placeholder:"e.g. A"})}
         {field("last","Last name",{maxLength:99,autoComplete:"family-name",placeholder:"e.g. Reyes"})}
         {field("suffix","Suffix (optional)",{maxLength:12,placeholder:"e.g. Jr."})}
-        <AdminField label="Gender"><select value={fields.sex} onChange={event=>setFields(previous=>({...previous,sex:event.target.value}))}><option value="">Select gender</option><option>Male</option><option>Female</option></select></AdminField>
+        <AdminField label="Gender"><select required value={fields.sex} onChange={event=>setFields(previous=>({...previous,sex:event.target.value}))}><option value="" disabled>Select gender</option><option>Male</option><option>Female</option></select></AdminField>
         {submitTried && errors.sex && <small className="assessment-error">{errors.sex}</small>}
         {field("birthdate","Date of birth",{type:"date",max:todayInManila(),autoComplete:"bday"})}
         {field("email",emailLabel(invite?.role),{type:"email",autoComplete:"email",placeholder:"name@gmail.com",readOnly:Boolean(invite)})}
@@ -317,6 +348,7 @@ function AccountSettings({kind,account,email,verify,onSave,onClose}) {
   const edit=kind==="Edit Account Information";
   const security=kind==="Security Questions";
   if(!account)return <><p>Sign in to manage your account settings.</p><div className="admin-buttons"><AdminButton tone="plain" onClick={onClose}>Close</AdminButton></div></>;
+  if(kind==="Academic Details")return <AcademicDetails academic={account.academic} email={email} onSave={onSave} onClose={onClose}/>;
   if(kind==="Email Verification")return <>
     {account.emailVerified ? <p>Verified ✓</p> : <PreviewEmailCode email={email} onVerified={()=>onSave({emailVerified:true})}/>}
     <div className="admin-buttons"><AdminButton tone="plain" onClick={onClose}>Close</AdminButton></div>
@@ -353,17 +385,17 @@ function AccountSettings({kind,account,email,verify,onSave,onClose}) {
     finally {setBusy(false);}
   }}>
     {edit ? <>
-      <AdminField label="First name" name="first" defaultValue={profile?.first} placeholder="e.g. Maria" maxLength={99} required/>
-      <AdminField label="Middle initial (optional)" name="middle" placeholder="e.g. A" defaultValue={profile?.middle} maxLength={2}/>
-      <AdminField label="Last name" name="last" defaultValue={profile?.last} placeholder="e.g. Reyes" maxLength={99} required/>
-      <AdminField label="Suffix (optional)" name="suffix" defaultValue={profile?.suffix} maxLength={12}/>
-      <AdminField label="Gender"><select name="sex" defaultValue={profile?.sex || ""} required><option value="">Select gender</option><option>Male</option><option>Female</option></select></AdminField>
-      <AdminField label="Date of birth" name="birthdate" type="date" defaultValue={profile?.birthdate} max={todayInManila()} required/>
+      <AdminField editable label="First name" name="first" defaultValue={profile?.first} placeholder="e.g. Maria" maxLength={99} required/>
+      <AdminField editable label="Middle initial (optional)" name="middle" placeholder="e.g. A" defaultValue={profile?.middle} maxLength={2}/>
+      <AdminField editable label="Last name" name="last" defaultValue={profile?.last} placeholder="e.g. Reyes" maxLength={99} required/>
+      <AdminField editable label="Suffix (optional)" name="suffix" defaultValue={profile?.suffix} maxLength={12}/>
+      <AdminField editable label="Gender"><select name="sex" defaultValue={profile?.sex || ""} required><option value="" disabled>Select gender</option><option>Male</option><option>Female</option></select></AdminField>
+      <AdminField editable label="Date of birth" name="birthdate" type="date" defaultValue={profile?.birthdate} max={todayInManila()} required/>
       <fieldset className="spec-form account-locked-fields"><legend>Account details</legend>
-        <AdminField label={gmailPattern.test(email) ? emailLabel(account.role) : "Email address"} value={email} readOnly/>
-        <AdminField label="Account role" value={account.role} readOnly/>
-        <AdminField label="Account status" value={account.suspended ? "Suspended" : account.deletedAt ? "Deleted" : "Active"} readOnly/>
-        <AdminField label="System UUID" value={account.user_uuid || "—"} readOnly/>
+        <AdminField label={gmailPattern.test(email) ? emailLabel(account.role) : "Email address"} value={email} disabled/>
+        <AdminField label="Account role" value={account.role} disabled/>
+        <AdminField label="Account status" value={account.suspended ? "Suspended" : account.deletedAt ? "Deleted" : "Active"} disabled/>
+        <AdminField label="System UUID" value={account.user_uuid || "—"} disabled/>
       </fieldset>
     </> : <>
       {!questions && <fieldset className="spec-form account-security-fields"><legend>Confirm your identity</legend>
@@ -467,65 +499,184 @@ function IssueForm({onClose,onSubmit}) {
   </form>;
 }
 
-function generateClassCode(subject,grade,classes) {
-  const prefix=subject.normalize("NFD").toUpperCase().replace(/[^A-Z]/g,"").slice(0,3).padEnd(3,"X")+grade.slice(-2)+"-";
-  const alphabet="ABCDEFGHJKMNPQRSTUVWXYZ23456789";
-  const capacity=alphabet.length**3;
-  const used=new Set(classes.map(entry=>entry[3]));
-  const start=crypto.getRandomValues(new Uint32Array(1))[0]%capacity;
-  for(let offset=0;offset<capacity;offset++){
-    const number=(start+offset)%capacity;
-    const code=prefix+[Math.floor(number/alphabet.length**2),Math.floor(number/alphabet.length)%alphabet.length,number%alphabet.length].map(index=>alphabet[index]).join("");
-    if(!used.has(code))return code;
-  }
-  return null;
+function AcademicDetails({academic,email,onSave,onClose}) {
+  const [error,setError]=React.useState("");
+  return <form className="spec-form account-settings-form" onSubmit={event=>{
+    event.preventDefault();
+    const {grade,strand,section}=Object.fromEntries(new FormData(event.currentTarget));
+    const trimmedSection=section.trim();
+    if(!schoolGrades.includes(grade) || !schoolStrands.includes(strand) || !sectionPattern.test(trimmedSection)){
+      setError("Choose your grade and strand, and enter a valid section.");
+      return;
+    }
+    onSave({academic:{grade,strand,section:trimmedSection}});
+  }}>
+    <AdminField label="Gmail address" value={email} disabled/>
+    <AdminField editable label="Grade level"><select name="grade" defaultValue={academic?.grade || ""} required>
+      <option value="" disabled>Select grade</option>{schoolGrades.map(grade=><option key={grade}>{grade}</option>)}
+    </select></AdminField>
+    <AdminField editable label="Strand"><select name="strand" defaultValue={normalizeStrand(academic?.strand) || ""} required>
+      <option value="" disabled>Select strand</option>{schoolStrands.map(strand=><option key={strand}>{strand}</option>)}
+    </select></AdminField>
+    <AdminField editable label="Section" name="section" defaultValue={academic?.section || ""} maxLength={40} required/>
+    {error && <p role="alert" className="assessment-error">{error}</p>}
+    <div className="admin-buttons"><AdminButton tone="plain" onClick={onClose}>Cancel</AdminButton><AdminButton type="submit" tone="primary">Save changes</AdminButton></div>
+  </form>;
+}
+
+function ExemptionRequestForm({catalog,assessments,student,onCancel,onSubmit}) {
+  const [subject,setSubject]=React.useState("");
+  const [assessmentId,setAssessmentId]=React.useState("");
+  const [file,setFile]=React.useState(null);
+  const [error,setError]=React.useState("");
+  const entry=subject==="" ? null : catalog[Number(subject)];
+  const options=assessments.filter(item=>item.subject===Number(subject));
+  const academic=student?.academic;
+  return <form className="spec-form" onSubmit={event=>{
+    event.preventDefault();
+    const reason=new FormData(event.currentTarget).get("reason").trim();
+    if(!entry || !options.some(item=>item.id===assessmentId) || !reason){
+      setError("Choose a subject and assessment and enter a reason.");
+      return;
+    }
+    if(!onSubmit({subject:Number(subject),assessmentId,reason,file,academic:{
+      grade:academic?.grade || entry[5].grade,
+      strand:normalizeStrand(academic?.strand || entry[5].strand),
+      section:academic?.section || entry[2]
+    }}))setError("A request for this assessment is already pending.");
+  }}>
+    <h2>Request an exemption token</h2>
+    {assessments.length ? <>
+      <div className="assessment-question-fields">
+        <AdminField label="Grade level" value={academic?.grade || entry?.[5].grade || "—"} disabled/>
+        <AdminField label="Strand" value={normalizeStrand(academic?.strand || entry?.[5].strand) || "—"} disabled/>
+        <AdminField label="Section" value={academic?.section || entry?.[2] || "—"} disabled/>
+        <AdminField label="Subject"><select value={subject} required onChange={event=>{
+          setSubject(event.target.value);setAssessmentId("");setError("");
+        }}><option value="" disabled>Select subject</option>{[...new Set(assessments.map(item=>item.subject))].map(index=>
+          <option key={index} value={index}>{classTitle(catalog[index])}</option>)}</select></AdminField>
+        <AdminField label="Assessment"><select value={assessmentId} disabled={!entry} required onChange={event=>setAssessmentId(event.target.value)}>
+          <option value="" disabled>Select assessment</option>{options.map(item=><option key={item.id} value={item.id}>{item.title}</option>)}
+        </select></AdminField>
+        <AdminField label="Teacher" value={assessmentId ? entry?.[5].faculty || "—" : "—"} disabled/>
+      </div>
+      <AdminField label="Reason"><textarea name="reason" maxLength={500} required/></AdminField>
+      <AdminField label="Supporting file (optional)"><input type="file" accept=".pdf,.jpg,.jpeg,.png" aria-describedby="exemption-file-limit"
+        onChange={event=>{
+          const files=event.currentTarget.files;
+          const next=files[0];
+          if(files.length>1 || (next && (!/\.(pdf|jpe?g|png)$/i.test(next.name) || !next.size || next.size>makeupFileLimit))){
+            event.currentTarget.value="";setFile(null);setError("Choose one PDF, JPG or PNG file up to 3 MB.");
+            return;
+          }
+          setFile(next || null);setError("");
+        }}/></AdminField>
+      <p id="exemption-file-limit">One PDF, JPG or PNG, up to 3 MB.</p>
+    </> : <p>No assessments are available for an exemption request in your enrolled classes.</p>}
+    {error && <p role="alert" className="assessment-error">{error}</p>}
+    <div className="admin-buttons"><AdminButton tone="plain" onClick={onCancel}>Cancel</AdminButton>
+      <AdminButton type="submit" tone="primary" disabled={!assessments.length}>Send request</AdminButton></div>
+  </form>;
 }
 function CreateClassForm({classes,onCancel,onCreate}) {
   const [error,setError]=React.useState("");
-  return <form className="spec-form" onSubmit={event=>{
+  const [busy,setBusy]=React.useState(false);
+  const [slots,setSlots]=React.useState([0]);
+  const nextSlot=React.useRef(1);
+  return <form className="spec-form" onSubmit={async event=>{
     event.preventDefault();
+    if(busy)return;
     const values=Object.fromEntries(new FormData(event.currentTarget));
     const subject=values.subject.trim(), section=values.section.trim();
-    if(!subject || !section || values.end<=values.start) return setError("Enter a subject and section, and set the end time after the start time.");
-    if(classes.some(entry=>classLifecycle(entry)!=="Purged" && [entry[1],entry[2],entry[5].grade,entry[5].strand].join("|").toLowerCase()===[subject,section,values.grade,values.strand].join("|").toLowerCase())) return setError("This class already exists.");
+    const schedule=slots.map(slot=>({day:values["day-"+slot],start:values["start-"+slot],end:values["end-"+slot]}));
+    if(!subject || !sectionPattern.test(section) || schedule.some(({start,end})=>!start || !end || end<=start))
+      return setError("Enter a subject and section, and set each end time after its start time.");
+    if(schedule.some((slot,index)=>schedule.slice(0,index).some(other=>slot.day===other.day && slot.start<other.end && slot.end>other.start)))
+      return setError("Meeting times on the same day must not overlap.");
+    if(classes.some(entry=>classLifecycle(entry)!=="Purged" && [entry[1],entry[2],entry[5].grade,normalizeStrand(entry[5].strand)].join("|").toLowerCase()===[subject,section,values.grade,values.strand].join("|").toLowerCase())) return setError("This class already exists.");
     const initials=subject.split(/\s+/).slice(0,4).map(word=>word[0]).join("").toUpperCase().replace(/[^A-Z0-9]/g,"") || "CLASS";
-    const code=generateClassCode(subject,values.grade,classes);
-    if(!code)return setError("There are no class codes left for this subject and grade.");
-    onCreate([initials,subject,section,code,0,{...values,createdAt:Date.now()}]);
+    setBusy(true);
+    try {
+      const code=await previewCode("class",{subject,grade:values.grade});
+      onCreate([initials,subject,section,code,0,{grade:values.grade,strand:values.strand,description:values.description,schedule,createdAt:Date.now()}]);
+    } catch {setError("Could not generate a class code. Try again while connected to the Hub.");}
+    finally {setBusy(false);}
   }}>
     <h2 id="admin-dialog-title">Create class</h2>
     <AdminField label="Grade level"><select name="grade">{schoolGrades.map(grade=><option key={grade}>{grade}</option>)}</select></AdminField>
     <AdminField label="Strand"><select name="strand">{schoolStrands.map(strand=><option key={strand}>{strand}</option>)}</select></AdminField>
     <AdminField label="Subject name" name="subject" maxLength={99} required/>
-    <AdminField label="Section" name="section" pattern="[A-Za-z0-9 ]+" maxLength={40} required/>
+    <AdminField label="Section" name="section" maxLength={40} required/>
     <AdminField label="Description"><textarea name="description" maxLength={500}/></AdminField>
-    <AdminField label="Day"><select name="day">{["Monday","Tuesday","Wednesday","Thursday","Friday","Saturday","Sunday"].map(day=><option key={day}>{day}</option>)}</select></AdminField>
-    <AdminField label="Start time" name="start" type="time" required/>
-    <AdminField label="End time" name="end" type="time" required/>
+    {slots.map((slot,index)=><fieldset className="spec-form class-destination" key={slot} disabled={busy}>
+      <legend>{index===0 ? "Class schedule" : "Additional meeting "+index}</legend>
+      <AdminField label="Day"><select name={"day-"+slot}>{schoolDays.map(day=><option key={day}>{day}</option>)}</select></AdminField>
+      <div className="assessment-question-fields">
+        <AdminField label="Start time" name={"start-"+slot} type="time" required/>
+        <AdminField label="End time" name={"end-"+slot} type="time" required/>
+      </div>
+      {index>0 && <AdminButton tone="plain" onClick={()=>setSlots(items=>items.filter(item=>item!==slot))}>Remove meeting</AdminButton>}
+    </fieldset>)}
+    <AdminButton tone="outline" disabled={busy} onClick={()=>{const slot=nextSlot.current++;setSlots(items=>[...items,slot]);}}>+ Add meeting time</AdminButton>
     {error && <p role="alert" className="assessment-error">{error}</p>}
-    <div className="admin-buttons"><AdminButton tone="plain" onClick={onCancel}>Cancel</AdminButton><AdminButton type="submit" tone="primary">Create class</AdminButton></div>
+    <div className="admin-buttons"><AdminButton tone="plain" disabled={busy} onClick={onCancel}>Cancel</AdminButton><AdminButton type="submit" tone="primary" disabled={busy}>Create class</AdminButton></div>
   </form>;
 }
 
-function AccessCodeForm({classes,subject,onCancel,onGenerate,initialKind="pin"}) {
+function AccessCodeForm({classes,assessments,subject,onCancel,onGenerate,initialKind="pin",request,student}) {
   const [target,setTarget]=React.useState(subject);
+  const [kind,setKind]=React.useState(initialKind);
+  const [assessmentId,setAssessmentId]=React.useState(request?.assessmentId || "");
   const [error,setError]=React.useState("");
-  return <form className="spec-form" onSubmit={event=>{
+  const [busy,setBusy]=React.useState(false);
+  const choices=assessments.filter(item=>item.state==="Published" && item.subject===target);
+  const selected=choices.find(item=>item.id===assessmentId);
+  return <form className="spec-form" onSubmit={async event=>{
     event.preventDefault();
+    if(busy)return;
     const values=new FormData(event.currentTarget);
-    if(!validWindow(values.get("start"),values.get("end"))) return setError("Start must be current or future, and end must follow it.");
-    if(!onGenerate({subject:target,kind:values.get("kind"),start:scheduleTime(values.get("start")),end:scheduleTime(values.get("end"))})) setError("No code is available for this class and time window.");
+    if(!validWindow(values.get("start"),values.get("end")))return setError("Start must be current or future, and end must follow it.");
+    if((kind==="makeup" || assessmentId) && !selected)return setError("Choose a published assessment.");
+    const start=scheduleTime(values.get("start"));
+    const end=scheduleTime(values.get("end"));
+    if(kind==="pin" && selected && (start<scheduleTime(selected.start) || end>assessmentClosing(selected)))
+      return setError("Choose a PIN window within the assessment’s scheduled time.");
+    setBusy(true);
+    try {
+      await onGenerate({subject:target,kind,assessmentId:selected?.id,studentKey:request?.studentKey || student?.number,
+        requestId:request?.id,start,end});
+    } catch {setError("Could not generate a code for this class and time window. Check the selection and Hub connection.");}
+    finally {setBusy(false);}
   }}>
-    <h2 id="admin-dialog-title">Generate access code</h2>
-    <ClassTarget classes={classes} value={target} onChange={setTarget}/>
-    <AdminField label="Code type"><select name="kind" defaultValue={initialKind}><option value="pin">Classroom session PIN</option><option value="makeup">Single-use makeup token</option></select></AdminField>
+    <h2 id="admin-dialog-title">{request || initialKind==="makeup" ? "Generate exemption token" : "Generate access code"}</h2>
+    {request || student ? <PortalDetails compact rows={[
+      ["Student",request?.studentName || student.name],["Subject and section",classTitle(classes[target])],
+      ...(request ? [["Assessment",selected?.title]] : [])
+    ]}/> :
+      <ClassTarget classes={classes} value={target} onChange={index=>{setTarget(index);setAssessmentId("");}}/>}
+    {!request && initialKind==="pin" && <AdminField label="Code type"><select value={kind} onChange={event=>{setKind(event.target.value);setAssessmentId("");}}>
+      <option value="pin">Session PIN</option><option value="makeup">Single-use exemption token</option></select></AdminField>}
+    {!request && <AdminField label="Assessment"><select value={assessmentId} required={kind==="makeup"} onChange={event=>setAssessmentId(event.target.value)}>
+      <option value="" disabled={kind==="makeup"}>{kind==="makeup" ? "Select assessment" : "Class session only"}</option>
+      {choices.map(item=><option value={item.id} key={item.id}>{item.title}</option>)}</select></AdminField>}
+    {selected && <p>Assessment schedule · {timestamp(scheduleTime(selected.start))} – {timestamp(assessmentClosing(selected))} PHT</p>}
     <ScheduleFields/>
     {error && <p role="alert" className="assessment-error">{error}</p>}
-    <div className="admin-buttons"><AdminButton tone="plain" onClick={onCancel}>Cancel</AdminButton><AdminButton type="submit" tone="primary">Generate code</AdminButton></div>
+    <div className="admin-buttons"><AdminButton tone="plain" disabled={busy} onClick={onCancel}>Cancel</AdminButton><AdminButton type="submit" tone="primary" disabled={busy}>Generate code</AdminButton></div>
   </form>;
 }
 
 const assessmentPoints = (assessment,question)=>Number(assessment.scoring==="uniform" ? assessment.uniformPoints : question.points)||0;
+function gradeAssessment(assessment,questions,responses) {
+  const correct=questions.filter(item=>{
+    const response=responses[item.id];
+    if(Array.isArray(item.answer))return response?.length===item.answer.length && item.answer.every(choice=>response.includes(choice));
+    if(item.kind==="text")return response?.trim().toLowerCase()===item.answer.trim().toLowerCase();
+    return response===item.answer;
+  });
+  return {score:correct.reduce((sum,item)=>sum+assessmentPoints(assessment,item),0),
+    total:questions.reduce((sum,item)=>sum+assessmentPoints(assessment,item),0),correctCount:correct.length};
+}
 function QuestionAnswerEditor({question,update}) {
   if(question.kind==="text") return <AdminField label="Accepted answer" required pattern=".*\S.*" value={question.answer} onChange={event=>update({answer:event.target.value})}/>;
   return <div className="assessment-question-fields">
@@ -549,8 +700,8 @@ function shuffle(items) {
 }
 const isExam = item=>Boolean(item?.type?.endsWith(" Exam"));
 
-function ExamCard({children}) {
-  return <section className="screen-264-1139-content-card">{children}</section>;
+function ExamCard({children,className=""}) {
+  return <section className={"screen-264-1139-content-card "+className}>{children}</section>;
 }
 
 function ExamPage({step,onBack,backLabel,children}) {
@@ -568,12 +719,12 @@ function ExamPage({step,onBack,backLabel,children}) {
           <span className={step===index ? "screen-264-1139-p-6" : "screen-264-1139-p-5"}>{label}</span>
         </li>)}
       </ol>
-      <div className="student-exam-layout" ref={title} tabIndex={-1}>{children}</div>
+      <div className="student-exam-layout" data-step={step} ref={title} tabIndex={-1}>{children}</div>
     </div>
   </section>;
 }
 
-function ExamResult({assessment,result,subject,student,faculty,onTasks,onHome}) {
+function ExamResult({assessment,result,released=true,subject,student,faculty,onTasks,onHome}) {
   const exam=isExam(assessment);
   const percentage=result.total ? Math.round(100*result.score/result.total) : 0;
   const questionCount=assessment.questions.length;
@@ -585,7 +736,7 @@ function ExamResult({assessment,result,subject,student,faculty,onTasks,onHome}) 
         <div className="screen-264-1490-div-9"/>
         <p className="screen-264-1490-p-7">{exam ? "EXAMINATION COMPLETE" : "ASSESSMENT COMPLETE"}</p>
         <h2 className="screen-264-1490-p-8">Successfully submitted.</h2>
-        <p className="screen-264-1490-p-9">Your {assessment.title} answers have been received and your result is ready.</p>
+        <p className="screen-264-1490-p-9">{released ? "Your score is ready." : "We’ve received your answers. You’ll be notified when your score is released."}</p>
         <p className="screen-264-1490-p-7">✓ Saved to Assessments</p>
       </div>
     </div>
@@ -593,14 +744,15 @@ function ExamResult({assessment,result,subject,student,faculty,onTasks,onHome}) 
       <p className="screen-264-1139-p-7">{subject}</p>
       <h2 className="screen-264-1139-p-12">{assessment.title}</h2>
     </div><div className="screen-264-1490-result-score">
-      <strong className="screen-264-1490-p-12">{percentage}%</strong>
-      <p className="screen-264-1490-p-13">{result.score} of {result.total} points</p>
-      {result.correctCount!=null && <p className="screen-264-1490-p-14">{result.correctCount} of {questionCount} questions correct</p>}
+      {released ? <><strong className="screen-264-1490-p-12">{percentage}%</strong>
+        <p className="screen-264-1490-p-13">{result.score} of {result.total} points</p>
+        {result.correctCount!=null && <p className="screen-264-1490-p-14">{result.correctCount} of {questionCount} questions correct</p>}</> :
+        <p className="screen-264-1490-p-13">Score pending</p>}
     </div></ExamCard>
     <ExamCard><p className="screen-264-1139-p-11">{exam ? "YOUR EXAM RECORD" : "YOUR ASSESSMENT RECORD"}</p>
       <h2 className="screen-264-1139-p-12">Submission summary</h2>
       <PortalDetails rows={[["Student",student || "Student"],["Class",subject],["Professor",faculty],[exam ? "Exam format" : "Assessment format",format],
-        ["Status",result.expired ? "Submitted when time expired" : "Completed · Result available"]]}/>
+        ["Status",result.expired ? "Submitted when time expired" : released ? "Completed · Result available" : "Completed · Awaiting score release"]]}/>
       <p className="screen-264-1490-p-14">Your response was recorded for this session.</p>
     </ExamCard>
     <AdminButton tone="primary" onClick={onTasks}>Back to Tasks ›</AdminButton>
@@ -608,41 +760,55 @@ function ExamResult({assessment,result,subject,student,faculty,onTasks,onHome}) 
   </ExamPage>;
 }
 
-function AssessmentAttempt({assessment,subject,onComplete}) {
+function AssessmentAttempt({assessment,subject,onComplete,onLock,onVisibilityChange}) {
   const assessmentName=isExam(assessment) ? "examination" : "assessment";
-  const [questions]=React.useState(()=>(assessment.shuffleQuestions ? shuffle(assessment.questions) : assessment.questions).map(question=>{
+  const [questions]=React.useState(()=>assessment.draft?.questions || (assessment.shuffleQuestions ? shuffle(assessment.questions) : assessment.questions).map(question=>{
     const options=question.choices.map((label,index)=>({label,value:assessmentChoices[index]}));
     return {...question,options:assessment.shuffleChoices ? shuffle(options) : options};
   }));
-  const [deadline]=React.useState(()=>Math.min(assessment.closing,assessment.asynchronous ? Date.now()+60000*Number(assessment.minutes) : Infinity));
+  const [deadline]=React.useState(()=>assessment.draft?.deadline ?? Math.min(assessment.closing,assessment.asynchronous ? Date.now()+60000*Number(assessment.minutes) : Infinity));
   const [remaining,setRemaining]=React.useState(()=>Math.max(0,Math.ceil((deadline-Date.now())/1000)));
-  const [index,setIndex]=React.useState(0);
-  const [responses,setResponses]=React.useState({});
+  const [index,setIndex]=React.useState(assessment.draft?.index ?? 0);
+  const [responses,setResponses]=React.useState(assessment.draft?.responses || {});
   const [review,setReview]=React.useState(false);
   const [details,setDetails]=React.useState(false);
   const [confirmed,setConfirmed]=React.useState(false);
-  const [flags,setFlags]=React.useState({});
+  const [flags,setFlags]=React.useState(assessment.draft?.flags || {});
   const heading=React.useRef(null);
   const finished=React.useRef(false);
+  const focusLosses=React.useRef(0);
+  const wasHidden=React.useRef(false);
   const question=questions[index];
   const value=responses[question.id] ?? (question.kind==="multiple" ? [] : "");
   const answered=Array.isArray(value) ? value.length>0 : Boolean(value.trim());
   function finish(expired) {
     if(finished.current)return;
     finished.current=true;
-    const correctQuestions=questions.filter(item=>{
-      const response=responses[item.id];
-      return Array.isArray(item.answer) ? response?.length===item.answer.length && item.answer.every(choice=>response.includes(choice)) :
-        item.kind==="text" ? response?.trim().toLowerCase()===item.answer.trim().toLowerCase() : response===item.answer;
-    });
-    const score=correctQuestions.reduce((sum,item)=>sum+assessmentPoints(assessment,item),0);
-    onComplete({score,total:questions.reduce((sum,item)=>sum+assessmentPoints(assessment,item),0),correctCount:correctQuestions.length,expired});
+    onComplete({...gradeAssessment(assessment,questions,responses),expired,submittedAt:expired ? deadline : Date.now()});
   }
   React.useEffect(()=>{
     const timer=setInterval(()=>setRemaining(Math.max(0,Math.ceil((deadline-Date.now())/1000))),250);
     return ()=>clearInterval(timer);
   },[deadline]);
   React.useEffect(()=>{if(remaining===0)finish(true);},[remaining]);
+  React.useEffect(()=>{
+    function checkFocus() {
+      const hidden=document.hidden;
+      if(finished.current || hidden===wasHidden.current)return;
+      const time=Date.now();
+      if(time>=deadline){finish(true);return;}
+      wasHidden.current=hidden;
+      onVisibilityChange(hidden,time);
+      if(!hidden)return;
+      focusLosses.current+=1;
+      if(focusLosses.current<3)return;
+      finished.current=true;
+      onLock({questions,responses,flags,index,deadline},time);
+    }
+    document.addEventListener("visibilitychange",checkFocus);
+    checkFocus();
+    return ()=>document.removeEventListener("visibilitychange",checkFocus);
+  },[responses,flags,index,deadline,onLock,onVisibilityChange]);
   React.useEffect(()=>{heading.current?.focus();},[index,review]);
   const respond=answer=>setResponses(previous=>({...previous,[question.id]:answer}));
   const timeLeft=Math.floor(remaining/60)+":"+String(remaining%60).padStart(2,"0")+" remaining";
@@ -650,7 +816,7 @@ function AssessmentAttempt({assessment,subject,onComplete}) {
   const submit=()=>finish(Date.now()>=deadline);
   const answeredCount=Object.entries(responses).filter(([,response])=>Array.isArray(response) ? response.length : response.trim()).length;
   const points=assessmentPoints(assessment,question);
-  const summary=<ExamCard>
+  const summary=<ExamCard className="student-exam-progress-card">
     <p className="screen-264-1139-p-7">{subject}</p>
     <h2 className="screen-264-1139-p-12">{assessment.title}</h2>
     <div className="screen-264-1139-progress-and-timer">
@@ -813,54 +979,68 @@ function StudentMaterials({catalog,materials,onOpen}) {
     </span><span aria-hidden="true">›</span>
   </button>)}</div> : <EmptyState kind="reading"/>;
 }
-function StudentSchoolwork({catalog,classes,assessments,materials,results,makeup,clock,onOpen,onMaterial,attempt,reading=true}) {
+function StudentSchoolwork({catalog,classes,assessments,materials,results,locks,clock,onOpen,onMaterial,attempt,reading=true}) {
   const visibleMaterials=materials.filter(item=>classes.includes(item.subject) && item.visible && item.files?.length);
   const visibleAssessments=assessments.filter(item=>classes.includes(item.subject) && item.state==="Published");
   return <div className="student-work-grid">
     {reading && <AdminCard className="student-work-panel">
-      <AdminLabel>Today's reading</AdminLabel><h2>Study Modules</h2>
+      <AdminLabel>Today's reading</AdminLabel><h2 id="class-study-modules" tabIndex={-1}>Study Modules</h2>
       <StudentMaterials catalog={catalog} materials={visibleMaterials} onOpen={onMaterial}/>
     </AdminCard>}
     <AdminCard className="student-work-panel">
       <AdminLabel>Quizzes &amp; exams</AdminLabel><h2>Assessments</h2>
       {!visibleAssessments.length && <EmptyState kind="tasks"/>}
       {visibleAssessments.map(item=>{
-        const closing=assessmentClosing(item,makeup[item.subject]);
+        const closing=assessmentClosing(item);
         const result=results[item.id];
+        const unlocked=locks[item.id]?.unlockedAt;
         const status=result ? "Submitted" : attempt?.id===item.id ? "In Progress" :
-          clock>=closing ? "Closed" : clock<scheduleTime(item.start) || classLifecycle(catalog[item.subject],clock)!=="Active" ? "Locked" : "Not Started";
+          unlocked ? "Unlocked" : locks[item.id] ? "Locked" : clock>=closing ? "Closed" :
+            clock<scheduleTime(item.start) || classLifecycle(catalog[item.subject],clock)!=="Active" ? "Locked" : "Open";
         const points=item.questions.reduce((total,question)=>total+assessmentPoints(item,question),0);
         return <article className="student-work-item" key={item.id}>
           <h3>{item.title}</h3>
           <p>{item.type} · {item.asynchronous ? item.minutes+" mins" : "Class session"} · {item.questions.length} {item.questions.length===1 ? "question" : "questions"} · {points} pts</p>
-          <div className="material-actions"><p>Closes {timestamp(closing)} PHT</p><span className="admin-pill">{status}</span></div>
-          <AdminButton tone={result ? "plain" : "primary"} disabled={status==="Closed" || status==="Locked"} onClick={()=>onOpen(item)}>
-            {result ? "View Score" : "View instructions"}
+          <div className="material-actions"><div><p>Starts {timestamp(scheduleTime(item.start))} PHT</p><p>Ends {timestamp(scheduleTime(item.end))} PHT</p></div><span className="admin-pill">{status}</span></div>
+          <AdminButton tone={result ? "plain" : "primary"} onClick={()=>onOpen(item)}>
+            {result ? scoreReleaseTime(item,result)<=clock ? "View score" : "View submission" : unlocked ? "Resume assessment" : "View instructions"}
           </AdminButton>
         </article>;
       })}
     </AdminCard>
   </div>;
 }
-function assessmentClosing(item,makeupEnd=0) {
-  return item.closedAt ?? Math.max(scheduleTime(item.end),makeupEnd);
+function assessmentClosing(item) {
+  return item.closedAt ?? scheduleTime(item.end);
 }
-function AssessmentAccess({item,hasMakeup,onStart,onClose,samplePin,unavailable}) {
+function AssessmentAccess({item,token,onStart,onClose,samplePin,unavailable,clock,lock}) {
   const [error,setError]=React.useState("");
-  if(unavailable)return <p>This assessment is closed.</p>;
-  return <section className="spec-form">
-      <form className="spec-form" onSubmit={event=>{
+  const [kind,setKind]=React.useState(token ? "makeup" : "pin");
+  const canUsePin=clock>=scheduleTime(item.start) && clock<assessmentClosing(item);
+  const accessField=(method,label)=><form className="spec-form" key={method} onSubmit={event=>{
         event.preventDefault();
-        const pin=new FormData(event.currentTarget).get("pin");
-        if(!onStart(pin))setError("Enter a valid, active 4-digit PIN for this class.");
+        const code=new FormData(event.currentTarget).get("code");
+        if(!onStart(code,method))setError("Enter an active "+label.toLowerCase()+" issued for this assessment.");
       }}>
-        {item.instructions && <p className="assessment-instructions">{item.instructions}</p>}
-        {samplePin && <p>Demo session PIN · <strong>{samplePin}</strong></p>}
-        {hasMakeup ? <p>Your redeemed makeup token grants access to this assessment.</p> :
-          <AdminField label="Session PIN" name="pin" inputMode="numeric" pattern="[0-9]{4}" maxLength={4} required/>}
-        {error && <p className="assessment-error" role="alert">{error}</p>}
-        <div className="admin-buttons"><AdminButton tone="plain" onClick={onClose}>Cancel</AdminButton><AdminButton tone="primary" type="submit">Start assessment</AdminButton></div>
-      </form>
+        {method==="pin" && samplePin && <p>Demo session PIN · <strong>{samplePin}</strong></p>}
+        <AdminField label={label} name="code" inputMode="numeric" pattern="[0-9]{4}" maxLength={4}
+          defaultValue={method==="makeup" ? token : ""} autoComplete="off" required/>
+        <AdminButton tone="primary" type="submit">{method==="makeup" ? "Enter" : "Start assessment"}</AdminButton>
+      </form>;
+  return <section className="spec-form">
+    <PortalDetails compact rows={[["Scheduled start",timestamp(scheduleTime(item.start))+" PHT"],["Scheduled end",timestamp(scheduleTime(item.end))+" PHT"]]}/>
+    {item.instructions && <p className="assessment-instructions">{item.instructions}</p>}
+    {unavailable ? <p>This class is read-only.</p> : lock ? lock.unlockedAt ?
+      <AdminButton tone="primary" onClick={()=>{if(!onStart("","resume"))setError("This attempt is no longer available.");}}>Resume assessment</AdminButton> :
+      <p role="status">Your attempt was locked after the assessment tab was hidden three times. Ask your teacher to unlock it.</p> : <>
+      <p>Keep the assessment tab visible. The app records when the tab is hidden and locks your attempt after three events.</p>
+      <SpecTabs tabs={["Session PIN","Exemption token"]} active={kind==="pin" ? "Session PIN" : "Exemption token"}
+        onChange={label=>{setKind(label==="Session PIN" ? "pin" : "makeup");setError("");}}/>
+      {kind==="makeup" ? accessField("makeup","Exemption token") : canUsePin ? accessField("pin","Session PIN") :
+        <p>The session PIN works during the scheduled assessment window.</p>}
+    </>}
+    {error && <p className="assessment-error" role="alert">{error}</p>}
+    <AdminButton tone="plain" onClick={onClose}>Cancel</AdminButton>
   </section>;
 }
 
@@ -914,7 +1094,7 @@ function SpecDialog({open,onClose,title,children}) {
 
 const studentClassFilters = [
   ["grade","Grade level",entry=>entry[5].grade],
-  ["strand","Strand",entry=>entry[5].strand],
+  ["strand","Strand",entry=>normalizeStrand(entry[5].strand)],
   ["subject","Subject",entry=>entry[1]],
   ["section","Section",entry=>entry[2]]
 ];
@@ -1008,7 +1188,7 @@ function csvCell(value) {
   const text=String(value);
   return '"'+(/^[\s]*[=+@-]/.test(text) ? "'" : "")+text.replaceAll('"','""')+'"';
 }
-function ClassArchive({catalog,setCatalog,clock,log}) {
+function ClassArchive({catalog,setCatalog,clock,log,actor,accounts}) {
   const [view,setView]=React.useState("Active");
   const [pending,setPending]=React.useState(null);
   const visible=catalog.filter(entry=>classLifecycle(entry,clock)===view);
@@ -1017,7 +1197,7 @@ function ClassArchive({catalog,setCatalog,clock,log}) {
     const now=Date.now();
     setCatalog(items=>items.map(item=>item[3]!==entry[3] ? item : [...item.slice(0,5),
       action==="Delete class" ? {...item[5],deletedAt:now} :
-      action==="Archive class" ? {...item[5],archivedAt:now} :
+      action==="Archive class" ? {...item[5],archivedAt:now,archivedBy:accounts[actor]?.name || "Superadmin"} :
       {...item[5],createdAt:now,archivedAt:null,deletedAt:null}]));
     log(action,classTitle(entry));
     setPending(null);
@@ -1035,7 +1215,7 @@ function ClassArchive({catalog,setCatalog,clock,log}) {
       const timing=view==="Active" ? "Auto-archives in "+Math.ceil((details.createdAt+180*dayMs-clock)/dayMs)+" days" :
         view==="Deleted" ? "Purges in "+Math.ceil((details.deletedAt+30*dayMs-clock)/dayMs)+" days" : "Read-only";
       const actions=view==="Active" ? ["Archive class","Delete class"] : view==="Archived" ? ["Restore to active","Delete class"] : ["Restore to active"];
-      return [entry[3],classTitle(entry),details.grade+" · "+details.strand,details.faculty || "Faculty",view,timing,
+      return [entry[3],classTitle(entry),details.grade+" · "+normalizeStrand(details.strand),details.faculty || "Faculty",view,timing,
         <SuperadminActions label={"Actions for "+classTitle(entry)} actions={actions} onSelect={action=>setPending({entry,action})}/>];
     })}/>
   </AdminCard>;
@@ -1063,11 +1243,11 @@ function InfrastructureSettings({hub,sync,materials,backup,onBackup}) {
     </AdminCard>
   </>;
 }
-function SupportDesk({reports,setReports,log}) {
+function SupportDesk({reports,setReports,log,actor,accounts,initialReport}) {
   const tabs=["Reported bugs","Submitted feedback"];
-  const [tab,setTab]=React.useState(tabs[0]);
+  const [tab,setTab]=React.useState(()=>reports.find(item=>item.id===initialReport)?.kind==="Feedback" ? tabs[1] : tabs[0]);
   const [status,setStatus]=React.useState("");
-  const [selected,setSelected]=React.useState(null);
+  const [selected,setSelected]=React.useState(initialReport);
   const visible=reports.filter(item=>(tab===tabs[1])===(item.kind==="Feedback") && (!status || tab===tabs[1] || item.status===status));
   const ticket=reports.find(item=>item.id===selected);
   const update=(id,changes)=>setReports(items=>items.map(item=>item.id===id ? {...item,...changes} : item));
@@ -1092,7 +1272,12 @@ function SupportDesk({reports,setReports,log}) {
         [item.id,"BUG-"+String(item.number).padStart(3,"0"),item.reporter+" · "+item.role,item.environment,item.summary,timestamp(item.time),item.status,
           <SuperadminActions label={"Actions for "+item.summary} actions={["View details",...["Open","In Progress","Resolved"].filter(value=>value!==item.status).map(value=>"Set to "+value)]} onSelect={action=>{
             if(action==="View details")setSelected(item.id);
-            else {update(item.id,{status:action.slice(7)});log("Updated issue status",item.summary);}
+            else {
+              const status=action.slice(7);
+              const change={status,time:Date.now(),by:accounts[actor]?.name || "Superadmin"};
+              update(item.id,{status,statusUpdates:[...(item.statusUpdates || []),change]});
+              log("Updated issue status",item.summary);
+            }
           }}/>] :
         [item.id,item.summary,item.role,item.section || "—",item.rating ? item.rating+" / 5" : "—",item.description,timestamp(item.time),
           <SuperadminActions label={"Actions for "+item.summary} actions={["View details"]} onSelect={()=>setSelected(item.id)}/>])}

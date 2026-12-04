@@ -2,7 +2,7 @@ const fs = require("node:fs");
 const http = require("node:http");
 const path = require("node:path");
 const vm = require("node:vm");
-const { createHash, randomUUID } = require("node:crypto");
+const { createHash, randomInt, randomUUID } = require("node:crypto");
 const { compileTailwind } = require("./tailwind-compiler.cjs");
 
 const root = __dirname;
@@ -78,6 +78,63 @@ const contentTypes = {
 const files = ["/", "/index.html", "/app.js", "/tailwind.css", "/manifest.webmanifest", "/vendor/react.js", "/vendor/react-dom.js",
   ...fs.readdirSync(path.join(root,"assets")).filter(name=>/^[a-zA-Z0-9_.-]+$/.test(name)).map(name=>"/assets/"+name)];
 const clients = new Set();
+const classCodes = new Set();
+const accessCodeExpirations = new Map();
+
+function generatePreviewCode({kind,subject,grade,end,reserved}) {
+  if(kind==="invite")return "PAEZ-"+randomUUID().replaceAll("-","").slice(0,16).toUpperCase();
+  if(kind==="class") {
+    if(typeof subject!=="string" || !subject.trim() || !["Grade 11","Grade 12"].includes(grade))return null;
+    const prefix=subject.normalize("NFD").toUpperCase().replace(/[^A-Z]/g,"").slice(0,3).padEnd(3,"X")+grade.slice(-2)+"-";
+    const alphabet="ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+    const size=alphabet.length;
+    const capacity=size**3;
+    const start=randomInt(capacity);
+    for(let offset=0;offset<capacity;offset++){
+      const number=(start+offset)%capacity;
+      const code=prefix+alphabet[Math.floor(number/size**2)]+alphabet[Math.floor(number/size)%size]+alphabet[number%size];
+      if(!classCodes.has(code)) {
+        classCodes.add(code);
+        return code;
+      }
+    }
+  }
+  if(["pin","makeup"].includes(kind) && Number.isFinite(end) && end>Date.now()) {
+    const now=Date.now();
+    const start=randomInt(10000);
+    for(let offset=0;offset<10000;offset++){
+      const code=String((start+offset)%10000).padStart(4,"0");
+      if(code!==reserved && (accessCodeExpirations.get(code) || 0)<=now) {
+        accessCodeExpirations.set(code,end);
+        return code;
+      }
+    }
+  }
+  return null;
+}
+
+async function sendPreviewCode(request,response) {
+  if(request.method!=="POST" || request.headers["content-type"]!=="application/json") {
+    response.writeHead(405,{Allow:"POST"}).end();
+    return;
+  }
+  try {
+    request.setEncoding("utf8");
+    let body="";
+    for await(const chunk of request) {
+      body+=chunk;
+      if(body.length>4096) {
+        response.writeHead(413).end();
+        return;
+      }
+    }
+    const code=generatePreviewCode(JSON.parse(body));
+    response.writeHead(code ? 200 : 422,{"Content-Type":"application/json","Cache-Control":"no-store"})
+      .end(JSON.stringify({code}));
+  } catch {
+    response.writeHead(400).end();
+  }
+}
 let bundle;
 let compileError;
 function rebuild() {
@@ -126,6 +183,10 @@ fs.watch(root, (_event, name) => {
 
 const server = http.createServer((request, response) => {
   const pathname = new URL(request.url, "http://127.0.0.1").pathname;
+  if(pathname==="/api/preview/codes") {
+    void sendPreviewCode(request,response);
+    return;
+  }
   if (pathname === "/changes") {
     response.writeHead(200, {
       "Content-Type": "text/event-stream",

@@ -5,13 +5,13 @@ export default function ExemptionTokenRequestSubmittedPopup() {
         EXEMPTION REQUEST
       </p>
       <p className="screen-264-1603-p-2" data-node-id="264:1605">
-        Request saved for this session
+        Request sent to your teacher
       </p>
       <p className="screen-264-1603-p-3" data-node-id="264:1606">
         Your reason and any attached file are available in the request status.
       </p>
       <p className="screen-264-1603-p-4" data-node-id="264:1607">
-        Delivery to your teacher requires a connected school workspace.
+        You’ll receive a notification when your teacher sends an exemption token.
       </p>
       <button className="screen-264-1603-close-confirmation" data-node-id="264:1608" data-name="Close confirmation">
         <p className="screen-264-1603-p-5" data-node-id="264:1609">

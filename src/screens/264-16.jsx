@@ -9,6 +9,11 @@ export default function LoginPagePolished() {
   const [errors, setErrors] = React.useState({});
   const [busy, setBusy] = React.useState(false);
   const [showPassword,setShowPassword] = React.useState(false);
+  const rememberKey="paez.remember-email."+role;
+  const [rememberedEmail] = React.useState(()=>{
+    try {return localStorage.getItem(rememberKey) || "";}
+    catch {return "";}
+  });
   const isStudent = role === "Student";
 
   async function submit(event) {
@@ -17,6 +22,7 @@ export default function LoginPagePolished() {
     const form = event.currentTarget;
     const username = form.elements.username.value.trim();
     const password = form.elements.password.value;
+    const remember = form.elements.remember.checked;
     const nextErrors = {};
     if (!validateEmail(username)) nextErrors.username = emailDomainMessage(role);
     if (!password.trim()) nextErrors.password = "Enter your password.";
@@ -30,6 +36,12 @@ export default function LoginPagePolished() {
     try {
       const message = await signIn(username,password);
       if (message) setErrors({password:message});
+      else {
+        try {
+          if(remember)localStorage.setItem(rememberKey,username.toLowerCase());
+          else localStorage.removeItem(rememberKey);
+        } catch {}
+      }
     } catch {
       setErrors({password:"Sign-in is unavailable in this preview. Try again."});
     } finally {
@@ -101,7 +113,7 @@ export default function LoginPagePolished() {
                       <img alt="" className="screen-264-16-img" src={imgIcon} />
                     </div>
                     <div className="screen-264-16-text-input field-frame" data-node-id="264:59">
-                      <input className="field-control" id="sign-in-username" name="username" autoComplete="username" inputMode="email" autoCapitalize="none" spellCheck={false} required
+                      <input className="field-control" id="sign-in-username" name="username" autoComplete="username" inputMode="email" autoCapitalize="none" spellCheck={false} required defaultValue={rememberedEmail}
                         placeholder={"Enter your "+emailLabel(role).toLowerCase()} aria-invalid={Boolean(errors.username)}
                         aria-describedby={errors.username ? "sign-in-username-error" : undefined} onChange={clearError}/>
                     </div>
@@ -132,11 +144,11 @@ export default function LoginPagePolished() {
                 </div>
                 <div className="screen-264-16-container-4" data-node-id="264:70" data-name="Container">
                   <div className="screen-264-16-label-3" data-node-id="264:71" data-name="Label">
-                    <div className="screen-264-16-checkbox" data-node-id="264:72" data-name="Checkbox" />
+                    <input className="portal-checkbox" id="remember-email" name="remember" type="checkbox" defaultChecked={Boolean(rememberedEmail)}/>
                     <div className="screen-264-16-text-2" data-node-id="264:76" data-name="Text">
-                      <p className="screen-264-16-p-8" data-node-id="264:77">
+                      <label className="screen-264-16-p-8" htmlFor="remember-email">
                         Remember me
-                      </p>
+                      </label>
                     </div>
                   </div>
                   <button type="button" className="screen-264-16-button portal-text-action" data-node-id="264:78" data-name="Button">
