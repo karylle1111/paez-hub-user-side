@@ -1,8 +1,6 @@
 const imgEllipse1 = "./assets/04d1cf12-f5ab-4a36-bd03-0cd6057980d7.svg";
 const imgGroup17 = "./assets/cf351699-b6c2-4b89-8653-86f680134a97.svg";
 const imgBell = "./assets/e9eea1fb-6a69-4a9c-ab7a-ed433be3c628.svg";
-const imgMoreOptions = "./assets/eceba050-d004-4dc5-aaba-1bc57311f90a.svg";
-const imgIcon = "./assets/1f3b8a87-7414-488e-8a8d-21d0c74a9483.svg";
 const imgIcon1 = "./assets/0fbbc8d9-be11-4ffb-a860-9b34c3de28c0.svg";
 const imgIcon2 = "./assets/a1e4a191-2000-46ed-a66d-5b8e6ded2b2a.svg";
 const imgIcon3 = "./assets/8d0f9e43-cb7b-458e-981f-cb5c0b6c8a8a.svg";
@@ -99,39 +97,7 @@ export default function ClassPagePolished() {
                 </p>
               </div>
             </div>
-            <div className="screen-264-398-class-list" data-node-id="264:440" data-name="class list">
-              <div className="screen-264-398-subject-row" data-node-id="264:441" data-name="subject row">
-                <div className="screen-264-398-icon-badge" data-node-id="264:442" data-name="icon badge">
-                  <p className="screen-264-398-p-8" data-node-id="264:443">
-                    IT
-                  </p>
-                </div>
-                <div className="screen-264-398-subject-info" data-node-id="264:444" data-name="Subject Info">
-                  <p className="screen-264-398-p-9" data-node-id="264:445">
-                    Section
-                  </p>
-                  <p className="screen-264-398-p-10" data-node-id="264:446">
-                    IT Core – Networking
-                  </p>
-                  <p className="screen-264-398-p-11" data-node-id="264:447">
-                    Prof. Santos · 1 active examination
-                  </p>
-                </div>
-                <button className="screen-264-398-class-options" data-node-id="264:448" data-name="Class options">
-                  <div className="screen-264-398-more-options" data-node-id="264:449" data-name="More options">
-                    <img alt="" className="screen-264-398-img-2" src={imgMoreOptions} />
-                  </div>
-                </button>
-              </div>
-              <a className="screen-264-398-open-class-button" data-node-id="264:453" data-name="Open Class Button">
-                <p className="screen-264-398-p-12" data-node-id="264:454">
-                  Open class
-                </p>
-                <div className="screen-264-398-icon" data-node-id="264:455" data-name="Icon">
-                  <img alt="" className="screen-264-398-img-2" src={imgIcon} />
-                </div>
-              </a>
-            </div>
+            <div className="screen-264-398-class-list" data-node-id="264:440" data-name="class list" />
           </div>
         </div>
       </div>

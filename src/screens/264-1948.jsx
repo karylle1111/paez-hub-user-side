@@ -1,7 +1,6 @@
 const imgEllipse1 = "./assets/6e2af949-084a-4989-ad9a-e128b146d9e3.svg";
 const imgGroup17 = "./assets/3a36bee3-5fa2-4826-862d-a8ec7f4cc09a.svg";
 const imgBell = "./assets/35e48d90-564b-428d-890e-a3f1aa77a4f0.svg";
-const imgIcon = "./assets/8a21e9d3-3a05-488b-a17d-32844026e605.svg";
 const imgIcon1 = "./assets/ae11bccd-e636-46d9-b45c-e27cadec593d.svg";
 const imgIcon2 = "./assets/82e6b170-d666-43aa-9401-0a09b2f4dabf.svg";
 const imgIcon3 = "./assets/0273988f-cbb8-4db8-8ddb-3843e0b60f70.svg";
@@ -98,34 +97,7 @@ export default function ClassesArchived() {
                 </p>
               </div>
             </div>
-            <div className="screen-264-1948-class-list" data-node-id="264:1990" data-name="class list">
-              <div className="screen-264-1948-subject-row" data-node-id="264:1991" data-name="subject row">
-                <div className="screen-264-1948-icon-badge" data-node-id="264:1992" data-name="icon badge">
-                  <p className="screen-264-1948-p-8" data-node-id="264:1993">
-                    IT
-                  </p>
-                </div>
-                <div className="screen-264-1948-subject-info" data-node-id="264:1994" data-name="Subject Info">
-                  <p className="screen-264-1948-p-9" data-node-id="264:1995">
-                    Section
-                  </p>
-                  <p className="screen-264-1948-p-10" data-node-id="264:1996">
-                    IT Core – Networking
-                  </p>
-                  <p className="screen-264-1948-p-11" data-node-id="264:1997">
-                    Prof. Santos · 1 active examination
-                  </p>
-                </div>
-              </div>
-              <a className="screen-264-1948-open-class-button" data-node-id="264:1998" data-name="Open Class Button">
-                <p className="screen-264-1948-p-12" data-node-id="264:1999">
-                  Restore class
-                </p>
-                <div className="screen-264-1948-icon" data-node-id="264:2000" data-name="Icon">
-                  <img alt="" className="screen-264-1948-img-2" src={imgIcon} />
-                </div>
-              </a>
-            </div>
+            <div className="screen-264-1948-class-list" data-node-id="264:1990" data-name="class list" />
           </div>
         </div>
       </div>

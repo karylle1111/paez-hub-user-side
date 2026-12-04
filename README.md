@@ -9,6 +9,18 @@
 
 The project bundles React, Babel, and Tailwind. You can start the preview without npm install or Vite.
 
+## Test the signed-in portals
+
+Stop any running preview, then run `node dev.cjs --test-accounts` and open <http://127.0.0.1:3000>. Choose **Staff sign-in** to select Admin or Superadmin. Use the regular sign-in form. The demo buttons are also available on the same preview.
+
+| Portal | Email | Password |
+| --- | --- | --- |
+| Student | `paez.hub.preview+student@gmail.com` | `PaezTest!2026` |
+| Admin | `paez.hub.preview+admin@gmail.com` | `PaezTest!2026` |
+| Superadmin | `paez.hub.preview+superadmin@gmail.com` | `PaezTest!2026` |
+
+All three accounts share the same empty workspace within the browser tab. Reloading restores the placeholder accounts and clears the records created in that session. These accounts are enabled only when the preview starts with `--test-accounts`.
+
 ## Edit the project
 
 | File | What to edit |

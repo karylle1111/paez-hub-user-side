@@ -5,9 +5,6 @@ const imgIcon = "./assets/34d8a4f1-44fc-4143-a56c-6f236558d77d.svg";
 const imgIcon1 = "./assets/7c5faf6e-b6f9-4771-bc3a-48be32afcbc6.svg";
 const imgIcon2 = "./assets/e702f40e-85c7-494b-9638-6c27ec4d837e.svg";
 const imgIcon3 = "./assets/a0a35ee9-c2cf-47bf-9624-5565e2782b3d.svg";
-const imgIcon4 = "./assets/5720e9c1-68e2-4f88-b7e3-a144797f7fde.svg";
-const imgIcon5 = "./assets/66ff6642-28b1-4acc-b755-ab7b8d6b8c70.svg";
-const imgIcon6 = "./assets/15abd8c5-c55d-4bd7-9894-b9f183971365.svg";
 const imgIcon8 = "./assets/b959197f-ea1e-465e-bdbf-973639e0ead4.svg";
 const imgIcon9 = "./assets/052b3c02-6362-4bc1-b69c-70b83221ca35.svg";
 const imgIcon10 = "./assets/c9b3c724-5891-4bf2-9fe4-0644a9317e62.svg";
@@ -15,7 +12,8 @@ const imgIcon11 = "./assets/95a79d80-ebeb-4ce9-ac82-bcd249c0cc97.svg";
 const imgIcon12 = "./assets/b2f23acb-b519-4dd5-bf25-a34c4b2adaec.svg";
 
 export default function ProfilePagePolished() {
-  const {openReport,action}=React.useContext(State);
+  const {openReport,action,studentAccount}=React.useContext(State);
+  const initials=studentAccount?.name?.split(/\s+/).slice(0,2).map(part=>part[0]).join("").toUpperCase();
   return (
     <div className="screen-264-764-profile-page-polished" data-node-id="264:764" data-name="profile page · Polished">
       <div className="screen-264-764-main-content" data-node-id="264:765" data-name="Main Content">
@@ -78,52 +76,7 @@ export default function ProfilePagePolished() {
                   </div>
                 </div>
               </div>
-              <div className="screen-264-764-definition-list" data-node-id="264:795" data-name="Definition List">
-                <div className="screen-264-764-container-3" data-node-id="264:796" data-name="Container">
-                  <div aria-hidden className="screen-264-764-div-11" />
-                  <div className="screen-264-764-definition-term" data-node-id="264:797" data-name="Definition Term">
-                    <p className="screen-264-764-p-5" data-node-id="264:798">
-                      Student ID
-                    </p>
-                  </div>
-                  <div className="screen-264-764-definition-description" data-node-id="264:799" data-name="Definition Description">
-                    <p className="screen-264-764-p-6" data-node-id="264:800">
-                      DEMO-001
-                    </p>
-                  </div>
-                  <div className="screen-264-764-div-12" />
-                </div>
-                <div className="screen-264-764-container-margin" data-node-id="264:801" data-name="Container:margin">
-                  <div className="screen-264-764-container-3" data-node-id="264:802" data-name="Container">
-                    <div aria-hidden className="screen-264-764-div-11" />
-                    <div className="screen-264-764-definition-term" data-node-id="264:803" data-name="Definition Term">
-                      <p className="screen-264-764-p-5" data-node-id="264:804">
-                        Student webmail
-                      </p>
-                    </div>
-                    <div className="screen-264-764-definition-description" data-node-id="264:805" data-name="Definition Description">
-                      <p className="screen-264-764-p-6" data-node-id="264:806">
-                      {demoStudent.email}
-                      </p>
-                    </div>
-                    <div className="screen-264-764-div-12" />
-                  </div>
-                </div>
-                <div className="screen-264-764-container-margin" data-node-id="264:807" data-name="Container:margin">
-                  <div className="screen-264-764-container-3" data-node-id="264:808" data-name="Container">
-                    <div aria-hidden className="screen-264-764-div-11" />
-                    <div className="screen-264-764-definition-term" data-node-id="264:809" data-name="Definition Term">
-                      <p className="screen-264-764-p-5" data-node-id="264:810">{`Program & section`}</p>
-                    </div>
-                    <div className="screen-264-764-definition-description" data-node-id="264:811" data-name="Definition Description">
-                      <p className="screen-264-764-p-6" data-node-id="264:812">
-                        Section · Year
-                      </p>
-                    </div>
-                    <div className="screen-264-764-div-12" />
-                  </div>
-                </div>
-              </div>
+              <div className="screen-264-764-definition-list" data-node-id="264:795" data-name="Definition List" />
               <a className="screen-264-764-button" data-node-id="264:813" data-name="Button">
                 <div className="screen-264-764-icon" data-node-id="264:814" data-name="Icon">
                   <img alt="" className="screen-264-764-img-2" src={imgIcon} />
@@ -136,7 +89,7 @@ export default function ProfilePagePolished() {
                   </div>
                   <div className="screen-264-764-small" data-node-id="264:820" data-name="Small">
                     <p className="screen-264-764-p-8" data-node-id="264:821">
-                      Review your e-mail, grade, and strand records
+                      {studentAccount?.emailVerified ? "Email address verified" : "Review your email verification status"}
                     </p>
                   </div>
                 </div>
@@ -190,54 +143,7 @@ export default function ProfilePagePolished() {
                 </div>
               </div>
               <div className="screen-264-764-container-margin-2" data-node-id="264:845" data-name="Container:margin">
-                <div className="screen-264-764-container-6" data-node-id="264:846" data-name="Container">
-                  <a className="screen-264-764-button-3" data-node-id="264:847" data-name="Button">
-                    <div aria-hidden className="screen-264-764-div-13" />
-                    <div className="screen-264-764-text-2" data-node-id="264:848" data-name="Text">
-                      <div className="screen-264-764-icon-5" data-node-id="264:849" data-name="Icon">
-                        <img alt="" className="screen-264-764-img-2" src={imgIcon4} />
-                      </div>
-                    </div>
-                    <div className="screen-264-764-text-3" data-node-id="264:852" data-name="Text">
-                      <div className="screen-264-764-bold-text" data-node-id="264:853" data-name="Bold Text">
-                        <p className="screen-264-764-p-13" data-node-id="264:854">
-                          Security Questions
-                        </p>
-                      </div>
-                      <div className="screen-264-764-small-2" data-node-id="264:855" data-name="Small">
-                        <p className="screen-264-764-p-14" data-node-id="264:856">
-                          Configure current security questions
-                        </p>
-                      </div>
-                    </div>
-                    <div className="screen-264-764-icon-2" data-node-id="264:857" data-name="Icon">
-                      <img alt="" className="screen-264-764-img-2" src={imgIcon5} />
-                    </div>
-                    <div className="screen-264-764-div-12" />
-                  </a>
-                  <a className="screen-264-764-button-4" data-node-id="264:859" data-name="Button">
-                    <div aria-hidden className="screen-264-764-div-13" />
-                    <div className="screen-264-764-text-2" data-node-id="264:860" data-name="Text">
-                      <div className="screen-264-764-icon-5" data-node-id="264:861" data-name="Icon">
-                        <img alt="" className="screen-264-764-img-2" src={imgIcon6} />
-                      </div>
-                    </div>
-                    <div className="screen-264-764-text-3" data-node-id="264:864" data-name="Text">
-                      <div className="screen-264-764-bold-text" data-node-id="264:865" data-name="Bold Text">
-                        <p className="screen-264-764-p-13" data-node-id="264:866">
-                          Change Password
-                        </p>
-                      </div>
-                      <div className="screen-264-764-small-3" data-node-id="264:867" data-name="Small">
-                        <p className="screen-264-764-p-15" data-node-id="264:868">{`Configure your account  password`}</p>
-                      </div>
-                    </div>
-                    <div className="screen-264-764-icon-2" data-node-id="264:869" data-name="Icon">
-                      <img alt="" className="screen-264-764-img-2" src={imgIcon5} />
-                    </div>
-                    <div className="screen-264-764-div-12" />
-                  </a>
-                </div>
+                <div className="screen-264-764-container-6" data-node-id="264:846" data-name="Container" />
               </div>
               <ProfileActionButtons onReport={openReport} onSignOut={()=>action("264:872")}/>
             </div>
@@ -246,7 +152,7 @@ export default function ProfilePagePolished() {
                 <div aria-hidden className="screen-264-764-div-14" />
                 <div className="screen-264-764-container-8" data-node-id="264:878" data-name="Container">
                   <p className="screen-264-764-p-17" data-node-id="264:879">
-                    {demoStudent.initials}
+                    {initials}
                   </p>
                 </div>
                 <div className="screen-264-764-container-9" data-node-id="264:880" data-name="Container">
@@ -254,17 +160,17 @@ export default function ProfilePagePolished() {
                     STUDENT PROFILE
                   </p>
                   <p className="screen-264-764-p-19" data-node-id="264:882">
-                    {demoStudent.name}
+                    {studentAccount?.name}
                   </p>
                   <p className="screen-264-764-p-20" data-node-id="264:883">
-                    {demoStudent.email}
+                    {studentAccount?.email}
                   </p>
                   <div className="screen-264-764-text-4" data-node-id="264:884" data-name="Text">
-                    <div className="screen-264-764-icon-7" data-node-id="264:885" data-name="Icon">
+                    {studentAccount?.emailVerified && <div className="screen-264-764-icon-7" data-node-id="264:885" data-name="Icon">
                       <img alt="" className="screen-264-764-img-2" src={imgIcon8} />
-                    </div>
+                    </div>}
                     <p className="screen-264-764-p-21" data-node-id="264:887">
-                      Verified student
+                      {studentAccount?.emailVerified ? "Email verified" : "Email verification pending"}
                     </p>
                   </div>
                 </div>

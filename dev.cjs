@@ -2,11 +2,24 @@ const fs = require("node:fs");
 const http = require("node:http");
 const path = require("node:path");
 const vm = require("node:vm");
-const { createHash } = require("node:crypto");
+const { createHash, randomUUID } = require("node:crypto");
 const { compileTailwind } = require("./tailwind-compiler.cjs");
 
 const root = __dirname;
+const withTestAccounts = process.argv.includes("--test-accounts");
 const port = Number(process.env.PORT || 3000);
+const previewAccounts = withTestAccounts ? Object.fromEntries(["Student", "Admin", "Superadmin"].map(role => {
+  const salt = randomUUID();
+  return ["paez.hub.preview+" + role.toLowerCase() + "@gmail.com", {
+    role,
+    name: "Test " + role,
+    profile: { first: "Test", middle: "", last: role, suffix: "", sex: "", birthdate: "" },
+    user_uuid: randomUUID(),
+    salt,
+    passwordDigest: createHash("sha256").update(salt + "PaezTest!2026").digest("hex"),
+    recovery: [],
+  }];
+})) : {};
 const read = file => fs.readFileSync(path.join(root, file), "utf8");
 const babel = vm.createContext({});
 vm.runInContext(read("vendor/babel.js"), babel);
@@ -46,10 +59,12 @@ function compile() {
     }
   });
 
-  const source = read("src/design-data.js") + "\nconst SCREENS = {\n" +
+  const source = "const previewAccounts = " + JSON.stringify(previewAccounts) + ";\n" +
+    read("src/design-data.js") + "\nconst SCREENS = {\n" +
     components.join(",\n") + "\n};\n" + transform(read("src/admin.jsx")) + "\n" +
     transform(read("src/superadmin.jsx")) + "\n" +
-    transform(read("src/requirements.jsx")) + "\n" + transform(read("src/portal.jsx")) + liveReload + registerWorker;
+    transform(read("src/requirements.jsx")) + "\n" + transform(read("src/portal.jsx")) + liveReload +
+    (withTestAccounts ? "" : registerWorker);
   new vm.Script(source);
   return source;
 }
@@ -140,6 +155,10 @@ const server = http.createServer((request, response) => {
     return;
   }
   if (pathname === "/service-worker.js") {
+    if(withTestAccounts) {
+      response.writeHead(404).end("Offline installation is unavailable in the test-account preview.");
+      return;
+    }
     if(!bundle || !css || compileError || cssError) {
       response.writeHead(503).end("PAEZ Hub build unavailable.");
       return;

@@ -2,7 +2,8 @@ const superadminHome = "System Overview";
 const superadminSync = "Edge Hub & Sync Snapshot";
 const superadminNotifications = "Notifications";
 const superadminProfile = "Profile";
-const demoHub = {name:"PAEZ-HUB-01",model:"Intel Core i5-8400T Mini PC",cloudCapacityMB:5000};
+const demoHub = {name:"PAEZ-HUB-01",model:"Intel Core i5-8400T Mini PC",cloudCapacityMB:5000,
+  diagnostics:[["Apache, MySQL, and Redis","Under evaluation"],["Local DNS router","Under evaluation"],["Cloud API latency","Under evaluation"]]};
 const superadminPrimary = [
   ["Overview", "home", [[superadminHome]]],
   ["Hubs & Sync", "hubs", [[superadminSync]]],
@@ -36,11 +37,11 @@ function SuperadminIcon({name}) {
   </picture>;
 }
 
-function EdgeHubSnapshot({demo,sync,onSyncPending}) {
+function EdgeHubSnapshot({hub,sync,onSyncPending}) {
   const localEdge=["localhost","127.0.0.1"].includes(location.hostname);
   return <>
     <section className="superadmin-hero"><div className="superadmin-hero-inner">
-      <h2>{demo ? demoHub.name : "Sync status"}</h2>{demo && <p>{demoHub.model}</p>}
+      <h2>{hub?.name || "Sync status"}</h2><p>{hub?.model || "No Hub hardware snapshot available"}</p>
       <p>{sync.lastSyncedAt ? timestamp(sync.lastSyncedAt)+" PHT" : "No completed sync in this preview"}</p>
     </div></section>
     <AdminCard><h2>Last sync batch</h2>
@@ -56,7 +57,7 @@ function EdgeHubSnapshot({demo,sync,onSyncPending}) {
   </>;
 }
 
-function SuperadminOverview({demo,sync,syncHistory,governance,onNavigate}) {
+function SuperadminOverview({hub,sync,syncHistory,governance,onNavigate}) {
   const {accounts,catalog,clock,reports,logs,backupSnapshots}=governance;
   const openBugs=reports.filter(item=>item.kind!=="Feedback" && item.status!=="Resolved").length;
   const activeUsers=Object.values(accounts).filter(account=>["Student","Admin"].includes(account.role) && !account.suspended && !account.deletedAt && !account.purged).length;
@@ -74,7 +75,7 @@ function SuperadminOverview({demo,sync,syncHistory,governance,onNavigate}) {
     <section className="superadmin-hero" aria-labelledby="overview-snapshot">
       <div className="superadmin-hero-inner">
         <div className="superadmin-health-heading">
-          <h2 id="overview-snapshot">{demo ? demoHub.name : "Workspace summary"}</h2>
+          <h2 id="overview-snapshot">{hub?.name || "Workspace summary"}</h2>
         </div>
         <dl className="superadmin-summary">
           {[["Last hub sync",lastSync],["Active users",activeUsers],["Active classes",activeClasses],["Open bug reports",openBugs]].map(([label,value])=>
@@ -247,7 +248,7 @@ function SuperadminActions({actions,onSelect,actionDisabled=()=>false,label="Act
   </div>;
 }
 
-function SuperadminPortal({demo,sync,syncHistory,onSyncPending,onRequestLogout,onCreateInvite,governance}) {
+function SuperadminPortal({hub,sync,syncHistory,onSyncPending,onRequestLogout,onCreateInvite,governance}) {
   const [page,setPage] = React.useState(superadminHome);
   const [panel,setPanel] = React.useState(null);
   const [unread,setUnread] = React.useState(["failed"]);
@@ -312,11 +313,11 @@ function SuperadminPortal({demo,sync,syncHistory,onSyncPending,onRequestLogout,o
         current={page===superadminNotifications} onOpen={()=>navigate(superadminNotifications)}/>
       {tabs.length > 1 && <SuperadminTabs key={section} section={section} tabs={tabs} page={page} onNavigate={navigate}/>}
       <div key={page} className="portal-page-content">
-      {page===superadminHome ? <SuperadminOverview demo={demo} sync={sync} syncHistory={syncHistory} governance={governance} onNavigate={navigate}/> :
-        page===superadminSync ? <EdgeHubSnapshot demo={demo} sync={sync} onSyncPending={onSyncPending}/> :
+      {page===superadminHome ? <SuperadminOverview hub={hub} sync={sync} syncHistory={syncHistory} governance={governance} onNavigate={navigate}/> :
+        page===superadminSync ? <EdgeHubSnapshot hub={hub} sync={sync} onSyncPending={onSyncPending}/> :
         page==="Users & Academic Structure" ? <PeopleDirectory {...governance}/> :
         page==="Class archives" ? <ClassArchive {...governance}/> :
-        page==="Cloud & Storage" ? <InfrastructureSettings demo={demo} sync={sync} materials={governance.materials}
+        page==="Cloud & Storage" ? <InfrastructureSettings hub={hub} sync={sync} materials={governance.materials}
           backup={governance.backupSnapshots[page]} onBackup={()=>governance.previewBackup(page)}/> :
         page==="Support triage" ? <SupportDesk {...governance}/> :
         page===superadminProfile ? <SuperadminProfile sync={sync} onNavigate={navigate} onRequestLogout={onRequestLogout}

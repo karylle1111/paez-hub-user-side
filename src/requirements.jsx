@@ -27,8 +27,10 @@ const emptyCopy = {
   current:["No active class session","Check your enrolled classes or enter a 4-digit session PIN when class begins."],
   tasks:["No assessments available right now","You are all caught up. Enjoy your break and check back when your teacher posts a new task."],
   reading:["No study modules uploaded yet","Learning materials and PDF handouts for this class will appear here once posted."],
+  results:["No results yet","Your latest score will appear here after you submit an assessment."],
   archived:["No archived classes","Completed classes from previous semesters will be stored here automatically."],
   active:["No active classroom session","Generate a 4-digit access code or launch an assessment to start a live session."],
+  monitor:["No live assessment","Published assessments appear here when their session starts."],
   classes:["No classes created yet","Click \"Create class\" - to set up a subject section and generate a join code for your students."],
   modules:["No learning modules uploaded","Upload PDF handouts or reviewers so students can view them offline during class."],
   assessments:["No assessments created yet","Create a quiz or examination to begin scheduling classroom or remote assessments."],
@@ -53,7 +55,7 @@ const questionTypes = {"single":"Multiple choice","boolean":"True or false","tex
 const classTitle = entry=>entry ? entry.slice(1,3).join(" · ") : "";
 const timestamp = value=>new Intl.DateTimeFormat("en-PH",{dateStyle:"medium",timeStyle:"short",timeZone:"Asia/Manila"}).format(new Date(value));
 const scheduleTime = value=>Date.parse(value+"+08:00");
-const manilaDateTime = ()=>new Date(Date.now()+8*3600000).toISOString().slice(0,16);
+const manilaDateTime = (time=Date.now())=>new Date(time+8*3600000).toISOString().slice(0,16);
 const todayInManila = ()=>manilaDateTime().slice(0,10);
 const validWindow = (start,end)=>scheduleTime(start)>=scheduleTime(manilaDateTime()) && scheduleTime(end)>scheduleTime(start);
 function classLifecycle(entry,now=Date.now()) {
@@ -545,7 +547,69 @@ function shuffle(items) {
   }
   return shuffled;
 }
-function AssessmentAttempt({assessment,onComplete}) {
+const isExam = item=>Boolean(item?.type?.endsWith(" Exam"));
+
+function ExamCard({children}) {
+  return <section className="screen-264-1139-content-card">{children}</section>;
+}
+
+function ExamPage({step,onBack,backLabel,children}) {
+  const title=React.useRef(null);
+  React.useEffect(()=>{if(step===0 || step===3)title.current?.focus({preventScroll:true});},[step]);
+  return <section aria-label="Assessment">
+    <div className="screen-264-1139-page-content student-exam-content">
+      <button type="button" className="student-exam-back" onClick={onBack}>
+        <img src="./assets/02d9f436-9db2-488a-8f85-cf32a5562755.svg" alt=""/>{backLabel}
+      </button>
+      <ol className="screen-264-1139-examination-steps" aria-label="Assessment steps">
+        {["Instructions","Answer","Review","Result"].map((label,index)=><li key={label}
+          className="screen-264-1139-workflow-step" aria-current={step===index ? "step" : undefined}>
+          <div className={index<=step ? "screen-264-1139-step-indicator" : "screen-264-1139-step-indicator-2"}/>
+          <span className={step===index ? "screen-264-1139-p-6" : "screen-264-1139-p-5"}>{label}</span>
+        </li>)}
+      </ol>
+      <div className="student-exam-layout" ref={title} tabIndex={-1}>{children}</div>
+    </div>
+  </section>;
+}
+
+function ExamResult({assessment,result,subject,student,faculty,onTasks,onHome}) {
+  const exam=isExam(assessment);
+  const percentage=result.total ? Math.round(100*result.score/result.total) : 0;
+  const questionCount=assessment.questions.length;
+  const format=[assessment.asynchronous && assessment.minutes ? assessment.minutes+" minutes" : null,
+    questionCount+(questionCount===1 ? " question" : " questions")].filter(Boolean).join(" · ");
+  return <ExamPage step={3} backLabel="Back to Tasks" onBack={onTasks}>
+    <div className="screen-264-1490-overview student-exam-wide">
+      <div className="screen-264-1490-overview-panel">
+        <div className="screen-264-1490-div-9"/>
+        <p className="screen-264-1490-p-7">{exam ? "EXAMINATION COMPLETE" : "ASSESSMENT COMPLETE"}</p>
+        <h2 className="screen-264-1490-p-8">Successfully submitted.</h2>
+        <p className="screen-264-1490-p-9">Your {assessment.title} answers have been received and your result is ready.</p>
+        <p className="screen-264-1490-p-7">✓ Saved to Assessments</p>
+      </div>
+    </div>
+    <ExamCard><div className="screen-264-1490-card-heading">
+      <p className="screen-264-1139-p-7">{subject}</p>
+      <h2 className="screen-264-1139-p-12">{assessment.title}</h2>
+    </div><div className="screen-264-1490-result-score">
+      <strong className="screen-264-1490-p-12">{percentage}%</strong>
+      <p className="screen-264-1490-p-13">{result.score} of {result.total} points</p>
+      {result.correctCount!=null && <p className="screen-264-1490-p-14">{result.correctCount} of {questionCount} questions correct</p>}
+    </div></ExamCard>
+    <ExamCard><p className="screen-264-1139-p-11">{exam ? "YOUR EXAM RECORD" : "YOUR ASSESSMENT RECORD"}</p>
+      <h2 className="screen-264-1139-p-12">Submission summary</h2>
+      <PortalDetails rows={[["Student",student || "Student"],["Class",subject],["Professor",faculty],[exam ? "Exam format" : "Assessment format",format],
+        ["Status",result.expired ? "Submitted when time expired" : "Completed · Result available"]]}/>
+      <p className="screen-264-1490-p-14">Your response was recorded for this session.</p>
+    </ExamCard>
+    <AdminButton tone="primary" onClick={onTasks}>Back to Tasks ›</AdminButton>
+    <AdminButton tone="primary" onClick={onHome}>Go to Home ⌂</AdminButton>
+  </ExamPage>;
+}
+
+function AssessmentAttempt({assessment,subject,onComplete}) {
+  const assessmentName=isExam(assessment) ? "examination" : "assessment";
   const [questions]=React.useState(()=>(assessment.shuffleQuestions ? shuffle(assessment.questions) : assessment.questions).map(question=>{
     const options=question.choices.map((label,index)=>({label,value:assessmentChoices[index]}));
     return {...question,options:assessment.shuffleChoices ? shuffle(options) : options};
@@ -554,6 +618,11 @@ function AssessmentAttempt({assessment,onComplete}) {
   const [remaining,setRemaining]=React.useState(()=>Math.max(0,Math.ceil((deadline-Date.now())/1000)));
   const [index,setIndex]=React.useState(0);
   const [responses,setResponses]=React.useState({});
+  const [review,setReview]=React.useState(false);
+  const [details,setDetails]=React.useState(false);
+  const [confirmed,setConfirmed]=React.useState(false);
+  const [flags,setFlags]=React.useState({});
+  const heading=React.useRef(null);
   const finished=React.useRef(false);
   const question=questions[index];
   const value=responses[question.id] ?? (question.kind==="multiple" ? [] : "");
@@ -561,35 +630,117 @@ function AssessmentAttempt({assessment,onComplete}) {
   function finish(expired) {
     if(finished.current)return;
     finished.current=true;
-    const score=questions.reduce((sum,item)=>{
+    const correctQuestions=questions.filter(item=>{
       const response=responses[item.id];
-      const correct=Array.isArray(item.answer) ? response?.length===item.answer.length && item.answer.every(choice=>response.includes(choice)) :
+      return Array.isArray(item.answer) ? response?.length===item.answer.length && item.answer.every(choice=>response.includes(choice)) :
         item.kind==="text" ? response?.trim().toLowerCase()===item.answer.trim().toLowerCase() : response===item.answer;
-      return sum+(correct ? assessmentPoints(assessment,item) : 0);
-    },0);
-    onComplete({score,total:questions.reduce((sum,item)=>sum+assessmentPoints(assessment,item),0),expired});
+    });
+    const score=correctQuestions.reduce((sum,item)=>sum+assessmentPoints(assessment,item),0);
+    onComplete({score,total:questions.reduce((sum,item)=>sum+assessmentPoints(assessment,item),0),correctCount:correctQuestions.length,expired});
   }
   React.useEffect(()=>{
     const timer=setInterval(()=>setRemaining(Math.max(0,Math.ceil((deadline-Date.now())/1000))),250);
     return ()=>clearInterval(timer);
   },[deadline]);
   React.useEffect(()=>{if(remaining===0)finish(true);},[remaining]);
+  React.useEffect(()=>{heading.current?.focus();},[index,review]);
   const respond=answer=>setResponses(previous=>({...previous,[question.id]:answer}));
-  return <section className="spec-form">
-    <h2>{assessment.title}</h2>
-    <p>Question {index+1} of {questions.length} · {assessmentPoints(assessment,question)} points</p>
-    <p role="timer">{Math.floor(remaining/60)}:{String(remaining%60).padStart(2,"0")} remaining</p>
-    <fieldset className="spec-form"><legend>{question.prompt}</legend>
-      {question.kind==="text" ? <AdminField label="Your answer" value={value} onChange={event=>respond(event.target.value)}/> : question.options.map(option=><label key={option.value} className="spec-choice">
-        <input name={"response-"+question.id} type={question.kind==="multiple" ? "checkbox" : "radio"} checked={Array.isArray(value) ? value.includes(option.value) : value===option.value}
-          onChange={event=>respond(Array.isArray(value) ? event.target.checked ? [...value,option.value] : value.filter(choice=>choice!==option.value) : option.value)}/> <span>{option.label}</span>
-      </label>)}
-    </fieldset>
-    <div className="admin-buttons">
-      {index>0 && <AdminButton tone="plain" onClick={()=>setIndex(index-1)}>Previous</AdminButton>}
-      <AdminButton tone="primary" disabled={!answered || !remaining} onClick={()=>Date.now()>=deadline ? finish(true) : index===questions.length-1 ? finish(false) : setIndex(index+1)}>{index===questions.length-1 ? "Submit assessment" : "Next question"}</AdminButton>
+  const timeLeft=Math.floor(remaining/60)+":"+String(remaining%60).padStart(2,"0")+" remaining";
+  const goToQuestion=next=>{setIndex(next);setReview(false);setConfirmed(false);};
+  const submit=()=>finish(Date.now()>=deadline);
+  const answeredCount=Object.entries(responses).filter(([,response])=>Array.isArray(response) ? response.length : response.trim()).length;
+  const points=assessmentPoints(assessment,question);
+  const summary=<ExamCard>
+    <p className="screen-264-1139-p-7">{subject}</p>
+    <h2 className="screen-264-1139-p-12">{assessment.title}</h2>
+    <div className="screen-264-1139-progress-and-timer">
+      <p className="screen-264-1139-p-9">{review ? answeredCount+" of "+questions.length+" answered" : "Question "+(index+1)+" of "+questions.length}</p>
+      <div className="screen-264-1139-time-remaining">
+        <img className="screen-264-1139-clock-3" src="./assets/3118376b-24c3-46d3-be53-afc4e65a8300.svg" alt=""/>
+        <p className="screen-264-1139-p-10" role="timer">{timeLeft}</p>
+      </div>
     </div>
-  </section>;
+    <div className="screen-264-1139-answer-progress" role="progressbar" aria-label="Questions answered"
+      aria-valuemin={0} aria-valuemax={questions.length} aria-valuenow={answeredCount}>
+      <div className="screen-264-1139-answered-portion" style={{width:100*answeredCount/questions.length+"%"}}/>
+    </div>
+  </ExamCard>;
+  if(details) return <ExamPage step={0} backLabel="Back to questions" onBack={()=>setDetails(false)}>
+    <ExamCard><h2 className="screen-264-1139-p-12">{assessment.title}</h2>
+      {assessment.instructions && <p className="assessment-instructions">{assessment.instructions}</p>}
+      <p role="timer">{timeLeft}</p>
+      <AdminButton tone="primary" onClick={()=>setDetails(false)}>Resume {assessmentName}</AdminButton>
+    </ExamCard>
+  </ExamPage>;
+  return <ExamPage step={review ? 2 : 1} backLabel={review ? "Back to questions" : "Back to "+assessmentName+" details"}
+    onBack={()=>review ? goToQuestion(index) : setDetails(true)}>
+    {review ? <>
+      <div className="student-exam-column">
+        {summary}
+        <ExamCard><p className="screen-264-1139-p-11">{answeredCount} OF {questions.length} ANSWERED</p>
+          <h2 className="screen-264-1139-p-12" ref={heading} tabIndex={-1}>{answeredCount===0 ? "No answer selected" : "Review your answers"}</h2>
+          <div className="student-exam-counts"><span>{answeredCount} answered</span><span>{questions.length-answeredCount} unanswered · {Object.values(flags).filter(Boolean).length} flagged</span></div>
+        </ExamCard>
+      </div>
+      <div className="student-exam-column">
+        <ExamCard><h2 className="screen-264-1139-p-12">Answer summary</h2>
+          <ol className="student-exam-review">{questions.map((item,i)=>{
+            const response=responses[item.id];
+            const labels=item.kind==="text" ? response?.trim() : item.options
+              .filter(option=>Array.isArray(response) ? response.includes(option.value) : response===option.value)
+              .map(option=>option.label).join(", ");
+            return <li key={item.id}><div><small>Question {i+1}{flags[item.id] ? " · Flagged" : ""}</small>
+              <p>{labels || "Unanswered"}</p></div>
+              <AdminButton tone="plain" aria-label={"Edit question "+(i+1)} onClick={()=>goToQuestion(i)}>Edit</AdminButton></li>;
+          })}</ol>
+        </ExamCard>
+        <ExamCard><h2 className="screen-264-1139-p-12">Submit {assessmentName}?</h2>
+          <p className="screen-264-1139-p-14">Your responses will be recorded for this session. You cannot edit them after submitting.</p>
+          <label className="student-exam-confirm"><input type="checkbox" checked={confirmed} onChange={event=>setConfirmed(event.target.checked)}/>
+            I have reviewed my answers and am ready to submit.</label>
+          <div className="student-exam-buttons"><AdminButton tone="primary" onClick={()=>goToQuestion(index)}>Keep reviewing</AdminButton>
+            <AdminButton tone="primary" disabled={!confirmed || !remaining} onClick={submit}>Submit now ✓</AdminButton></div>
+        </ExamCard>
+      </div>
+    </> : <>
+      <div className="student-exam-column"><ExamCard>
+      <div className="screen-264-1139-card-heading">
+        <p className="screen-264-1139-p-11">{questionTypes[question.kind]?.toUpperCase()} · {points} {points===1 ? "POINT" : "POINTS"}</p>
+        <h2 className="screen-264-1139-p-12" ref={heading} tabIndex={-1}>Question {index+1}</h2>
+      </div>
+      <fieldset className="screen-264-1139-answer-choices student-exam-choices">
+        <legend className="screen-264-1139-p-13">{question.prompt}</legend>
+        <p className="screen-264-1139-p-14">{question.kind==="multiple" ? "Select all that apply." : question.kind==="text" ? "Enter your answer." : "Select one answer."}</p>
+        {question.kind==="text" ? <AdminField label="Your answer" value={value} onChange={event=>respond(event.target.value)}/> :
+          question.options.map((option,i)=>{
+            const selected=Array.isArray(value) ? value.includes(option.value) : value===option.value;
+            return <label key={option.value} className={"screen-264-1139-answer-choice"+(selected ? "-2" : "")}>
+              <input name={"response-"+question.id} type={question.kind==="multiple" ? "checkbox" : "radio"} checked={selected}
+                onChange={event=>respond(Array.isArray(value) ? event.target.checked ? [...value,option.value] : value.filter(choice=>choice!==option.value) : option.value)}/>
+              <span className="screen-264-1139-p-15">{assessmentChoices[i]}</span>
+              <span className={selected ? "screen-264-1139-p-17" : "screen-264-1139-p-16"}>{option.label}</span>
+            </label>;
+          })}
+      </fieldset>
+      <button type="button" className="student-exam-back" aria-pressed={Boolean(flags[question.id])}
+        onClick={()=>setFlags(previous=>({...previous,[question.id]:!previous[question.id]}))}>⚐ {flags[question.id] ? "Remove flag" : "Flag for review"}</button>
+      </ExamCard>
+      <div className="student-exam-feedback" role="status"><span aria-hidden="true">✓</span><div>
+        <strong>{answered ? "Answer saved" : "Select an answer"}</strong>
+        <p>{answeredCount} of {questions.length} questions answered</p>
+      </div></div></div>
+      <div className="student-exam-column">{summary}
+        <div className="student-exam-buttons">
+          {index>0 && <AdminButton tone="plain" onClick={()=>goToQuestion(index-1)}>Previous</AdminButton>}
+          <AdminButton tone="primary" disabled={!remaining} onClick={()=>{
+            if(Date.now()>=deadline)submit();
+            else if(index===questions.length-1)setReview(true);
+            else goToQuestion(index+1);
+          }}>{index===questions.length-1 ? "Review answers" : "Next question"}</AdminButton>
+        </div>
+      </div>
+    </>}
+  </ExamPage>;
 }
 
 function MaterialViewer({file,defaultOpen=false,alwaysOpen=false,showFilename=false}) {
@@ -638,24 +789,41 @@ function demoHandout(title) {
   return new File([pdf],title+".pdf",{type:"application/pdf"});
 }
 const postedDate = value=>new Intl.DateTimeFormat("en-PH",{dateStyle:"medium",timeZone:"Asia/Manila"}).format(value);
-function StudentSchoolwork({catalog,classes,assessments,materials,results,makeup,clock,onOpen,attempt,reading=true,sampleAssessment}) {
+function StudentHero({label,title,description,action,actionLabel}) {
+  return <div className="student-hero-inner">
+    <div><AdminLabel>{label}</AdminLabel><h2>{title}</h2>{description && <p>{description}</p>}</div>
+    <button className="portal-cta portal-cta-on-dark" type="button" onClick={action}>{actionLabel} ›</button>
+  </div>;
+}
+function StudentClassIdentity({entry}) {
+  return <>
+    <span className="screen-264-398-icon-badge" aria-hidden="true">{entry[0]}</span>
+    <span className="student-class-identity">
+      <small>{[entry[2],entry[5].grade].filter(Boolean).join(" · ")}</small>
+      <strong>{entry[1]}</strong>
+      {entry[5].faculty && <small>{entry[5].faculty}</small>}
+    </span>
+  </>;
+}
+function StudentMaterials({catalog,materials,onOpen}) {
+  return materials.length ? <div className="student-material-list">{materials.map(item=><button type="button"
+    className="student-material-row" key={JSON.stringify([item.subject,item.title])} onClick={()=>onOpen(item)}>
+    <span><strong>{item.title}</strong>
+      <small>{[catalog[item.subject]?.[1],item.files.length+(item.files.length===1 ? " PDF" : " PDFs")].filter(Boolean).join(" · ")}</small>
+    </span><span aria-hidden="true">›</span>
+  </button>)}</div> : <EmptyState kind="reading"/>;
+}
+function StudentSchoolwork({catalog,classes,assessments,materials,results,makeup,clock,onOpen,onMaterial,attempt,reading=true}) {
   const visibleMaterials=materials.filter(item=>classes.includes(item.subject) && item.visible && item.files?.length);
   const visibleAssessments=assessments.filter(item=>classes.includes(item.subject) && item.state==="Published");
   return <div className="student-work-grid">
     {reading && <AdminCard className="student-work-panel">
       <AdminLabel>Today's reading</AdminLabel><h2>Study Modules</h2>
-      {!visibleMaterials.length && <EmptyState kind="reading"/>}
-      {visibleMaterials.map(item=><article className="student-work-item" key={item.subject+"-"+item.title}>
-        <h3>{item.title}</h3>
-        <p>{[catalog[item.subject][1],item.files.length+(item.files.length===1 ? " PDF" : " PDFs"),item.postedAt && postedDate(item.postedAt)].filter(Boolean).join(" · ")}</p>
-        {item.description && <p>{item.description}</p>}
-        {item.files.map((file,index)=><MaterialViewer key={index} file={file} showFilename={item.files.length>1}/>)}
-      </article>)}
+      <StudentMaterials catalog={catalog} materials={visibleMaterials} onOpen={onMaterial}/>
     </AdminCard>}
     <AdminCard className="student-work-panel">
       <AdminLabel>Quizzes &amp; exams</AdminLabel><h2>Assessments</h2>
-      {sampleAssessment}
-      {!sampleAssessment && !visibleAssessments.length && <EmptyState kind="tasks"/>}
+      {!visibleAssessments.length && <EmptyState kind="tasks"/>}
       {visibleAssessments.map(item=>{
         const closing=assessmentClosing(item,makeup[item.subject]);
         const result=results[item.id];
@@ -677,23 +845,22 @@ function StudentSchoolwork({catalog,classes,assessments,materials,results,makeup
 function assessmentClosing(item,makeupEnd=0) {
   return item.closedAt ?? Math.max(scheduleTime(item.end),makeupEnd);
 }
-function AssessmentAccess({item,result,hasMakeup,onStart,onClose}) {
+function AssessmentAccess({item,hasMakeup,onStart,onClose,samplePin,unavailable}) {
   const [error,setError]=React.useState("");
+  if(unavailable)return <p>This assessment is closed.</p>;
   return <section className="spec-form">
-    <h2>{item.title}</h2>
-    {result ? <p>Score: {result.score}/{result.total}{result.expired && " · Submitted when time expired"}</p> :
       <form className="spec-form" onSubmit={event=>{
         event.preventDefault();
         const pin=new FormData(event.currentTarget).get("pin");
         if(!onStart(pin))setError("Enter a valid, active 4-digit PIN for this class.");
       }}>
         {item.instructions && <p className="assessment-instructions">{item.instructions}</p>}
+        {samplePin && <p>Demo session PIN · <strong>{samplePin}</strong></p>}
         {hasMakeup ? <p>Your redeemed makeup token grants access to this assessment.</p> :
           <AdminField label="Session PIN" name="pin" inputMode="numeric" pattern="[0-9]{4}" maxLength={4} required/>}
         {error && <p className="assessment-error" role="alert">{error}</p>}
         <div className="admin-buttons"><AdminButton tone="plain" onClick={onClose}>Cancel</AdminButton><AdminButton tone="primary" type="submit">Start assessment</AdminButton></div>
-      </form>}
-    {result && <div className="admin-buttons"><AdminButton tone="plain" onClick={onClose}>Close</AdminButton></div>}
+      </form>
   </section>;
 }
 
@@ -874,17 +1041,17 @@ function ClassArchive({catalog,setCatalog,clock,log}) {
   </AdminCard>;
 }
 
-function InfrastructureSettings({demo,sync,materials,backup,onBackup}) {
+function InfrastructureSettings({hub,sync,materials,backup,onBackup}) {
   const bytes=materials.reduce((total,item)=>total+(item.files || []).reduce((sum,file)=>sum+file.size,0),0)+(sync.storage?.recordsBytes ?? 0);
   const mb=(Number.isFinite(bytes) ? bytes : 0)/1000000;
   return <>
     <div className="admin-grid">
       <AdminCard><h2>Storage monitor</h2>
         <p>{mb.toFixed(2)} MB tracked in this workspace</p>
-        {demo && <>
-          <p>Demo Cloud Vault capacity · {demoHub.cloudCapacityMB.toLocaleString("en-PH")} MB</p>
-          <progress aria-label="Demo Cloud Vault storage used" max={demoHub.cloudCapacityMB} value={mb}/>
-        </>}
+        {hub?.cloudCapacityMB ? <>
+          <p>Cloud Vault capacity · {hub.cloudCapacityMB.toLocaleString("en-PH")} MB</p>
+          <progress aria-label="Cloud Vault storage used" max={hub.cloudCapacityMB} value={mb}/>
+        </> : <p>Cloud Vault capacity unavailable</p>}
         <p>{sync.storage?.freeGB != null ? sync.storage.freeGB+" GB free as of "+timestamp(sync.lastSyncedAt)+" PHT" : "No Hub storage snapshot available"}</p>
       </AdminCard>
       <AdminCard><div className="superadmin-section-heading"><h2>Backups</h2><SuperadminActions label="Backup actions" actions={["Run preview backup"]} onSelect={onBackup}/></div>
@@ -892,8 +1059,7 @@ function InfrastructureSettings({demo,sync,materials,backup,onBackup}) {
       </AdminCard>
     </div>
     <AdminCard><h2>System diagnostics</h2>
-      {demo ? <><p>Under evaluation</p><ul><li>Apache, MySQL, and Redis health</li><li>Local dnsmasq router check</li><li>Cloud API latency</li></ul></> :
-        <p>No diagnostics snapshot available.</p>}
+      {hub?.diagnostics?.length ? <PortalDetails rows={hub.diagnostics}/> : <p>No diagnostics snapshot available.</p>}
     </AdminCard>
   </>;
 }
