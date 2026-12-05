@@ -7932,6 +7932,9 @@ html:has(.portal-screen :is([data-name="Navigation"], [data-name="Bottom navigat
   scrollbar-width: none;
 }
 .access-photo-track:focus-visible { outline: 2px solid white; outline-offset: -4px; }
+@media (prefers-reduced-motion: no-preference) {
+  .access-photo-track { scroll-behavior: smooth; }
+}
 .access-photo-slide {
   position: relative;
   flex: 0 0 100%;
@@ -7948,30 +7951,37 @@ html:has(.portal-screen :is([data-name="Navigation"], [data-name="Bottom navigat
 .access-photo-slide:nth-child(2) img { left: -8.333%; top: -3.243%; width: 111.232%; height: 124.459%; opacity: .63; }
 .access-photo-slide:nth-child(3) img { left: -87.319%; top: -7.973%; width: 257.246%; height: 107.973%; opacity: .49; }
 .access-photo-slide:nth-child(4) img { left: -3.261%; top: -3.919%; width: 106.341%; height: 105.811%; opacity: .38; }
+.access-photo-slide:nth-child(5) img { inset: 0; width: 100%; height: 100%; object-position: center top; opacity: .48; }
 .access-photo-controls {
   position: absolute;
-  right: 16px;
-  bottom: 16px;
+  right: 14px;
+  bottom: 12px;
   display: flex;
   align-items: center;
   border: 1px solid rgb(255 255 255 / 45%);
   border-radius: 999px;
   background: rgb(6 48 43 / 80%);
   color: white;
-  font: var(--portal-caption-font);
 }
-.access-photo-controls button {
+.access-photo-dot {
   display: grid;
   place-items: center;
-  width: 44px;
-  height: 44px;
+  width: 24px;
+  height: 28px;
   border-radius: 50%;
   color: inherit;
-  font: 500 22px/1 var(--font-heading);
   cursor: pointer;
 }
-.access-photo-controls button:hover { background: rgb(255 255 255 / 18%); }
-.access-photo-controls button:focus-visible { outline: 2px solid white; outline-offset: -3px; }
+.access-photo-dot::before {
+  width: 6px;
+  height: 6px;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+  content: "";
+}
+.access-photo-dot[aria-current="true"]::before { background: currentColor; }
+.access-photo-dot:hover { background: rgb(255 255 255 / 18%); }
+.access-photo-dot:focus-visible { outline: 2px solid white; outline-offset: -3px; }
 
 @media (max-width: 767px) {
   .portal-shell.portal-access { width: min(100%, 540px); }
@@ -8017,7 +8027,7 @@ html:has(.portal-screen :is([data-name="Navigation"], [data-name="Bottom navigat
     align-content: end;
     min-height: clamp(195px, 50vw, 280px);
     margin: 12px 12px 0;
-    padding: 20px 16px;
+    padding: 12px 16px 40px;
     overflow: hidden;
     border-radius: var(--portal-card-radius);
     background: var(--portal-emerald);
@@ -8027,7 +8037,8 @@ html:has(.portal-screen :is([data-name="Navigation"], [data-name="Bottom navigat
   .access-brand-carousel .desktop-brand-identity span { font: 500 16px/1.4 var(--font-body); }
   .access-photo-slide:nth-child(n) img { inset: 0; width: 100%; height: 100%; }
   .access-photo-slide:nth-child(2) img { object-position: center 22%; }
-  .access-photo-controls { right: 8px; bottom: 10px; }
+  .access-photo-slide:nth-child(5) img { object-position: center 10%; }
+  .access-photo-controls { right: 8px; bottom: 6px; }
 
   .portal-shell:has(> .portal-access[data-screen="264:16"]) {
     min-height: 100dvh;
@@ -8038,9 +8049,9 @@ html:has(.portal-screen :is([data-name="Navigation"], [data-name="Bottom navigat
     padding: 12px max(12px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
   }
   .portal-access[data-screen="264:16"] .access-brand-carousel {
-    min-height: clamp(96px, 26vw, 132px);
+    min-height: clamp(108px, 28vw, 142px);
     margin: 0;
-    padding: 12px 16px;
+    padding: 8px 16px 40px;
     border-radius: var(--portal-card-radius);
   }
   .portal-access[data-screen="264:16"] .desktop-brand-identity strong { font-size: 28px; }
@@ -8292,10 +8303,6 @@ html:has(.portal-screen :is([data-name="Navigation"], [data-name="Bottom navigat
 .admin-rows { display: grid; gap: 8px; }
 .admin-row { min-width: 0; display: grid; align-items: center; gap: 12px; min-height: 54px; padding: 10px 12px; border: var(--portal-frost-border); border-radius: 13px; background: var(--portal-row); text-align: left; }
 .admin-student { grid-template-columns: auto minmax(0,1fr) minmax(0,1fr) auto; }
-.admin-student-entry { position: relative; }
-.admin-more { min-width: var(--portal-control-height); min-height: var(--portal-control-height); color: var(--portal-accent); }
-.admin-more:hover, .admin-more[aria-expanded="true"] { border-radius: var(--portal-control-radius); background: var(--portal-hover); }
-.admin-student-actions { display: flex; gap: 9px; margin-top: 9px; }
 .admin-search { width: 100%; min-height: 30px; background: transparent; }
 .admin-pill { padding: 4px 12px; background: var(--admin-soft); color: var(--admin-green); white-space: nowrap; font-size: 12px; font-weight: 650; }
 .admin-resource .admin-pill { justify-self: end; }
@@ -8584,9 +8591,6 @@ html:has(.portal-screen :is([data-name="Navigation"], [data-name="Bottom navigat
   .admin-student .admin-detail { grid-column: 2; grid-row: 2; font-size: 10px; }
   .admin-student > :last-child:not(.admin-detail) { grid-column: 3; grid-row: 1/3; }
   .admin-student strong { align-self: end; font-size: 12px; }
-  .admin-more { transform: rotate(90deg); }
-  .admin-student-actions { position: absolute; z-index: 1; right: 0; top: 36px; display: grid; gap: 2px; padding: 5px; border: 1px solid #ebe2df; border-radius: 12px; background: white; box-shadow: 0 6px 16px #0001; }
-  .admin-student-actions button { justify-content: start; padding-inline: 10px; }
   .admin-search { padding: 12px; border-radius: 12px; background: var(--admin-soft); }
   .admin-resource { column-gap: 8px; grid-template-columns: minmax(0,1fr) auto; }
   .admin-resource > .admin-detail { grid-column: 1; grid-row: 2; font-size: 10px; }

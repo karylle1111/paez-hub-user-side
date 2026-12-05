@@ -271,7 +271,6 @@ function AdminPortal({demo,hub,sync,onSyncPending,onRequestLogout,catalog,setCat
   const [page,setPage] = React.useState("Home");
   const [subject,setSubject] = React.useState(0);
   const [query,setQuery] = React.useState("");
-  const [selected,setSelected] = React.useState(null);
   const [dialog,setDialog] = React.useState(null);
   const [status,setStatus] = React.useState("");
   const [unlocked,setUnlocked] = React.useState([]);
@@ -285,7 +284,6 @@ function AdminPortal({demo,hub,sync,onSyncPending,onRequestLogout,catalog,setCat
   const [editingAssessment,setEditingAssessment] = React.useState(null);
   const [monitorId,setMonitorId] = React.useState(null);
   const dialogRef = React.useRef(null);
-  const title = page==="Students" && selected ? "Student actions" : page;
   const facultyName=account?.name || (demo ? "Demo faculty" : "");
   const selectedClass=catalog[subject];
   const classLabel = classTitle(selectedClass);
@@ -404,7 +402,6 @@ function AdminPortal({demo,hub,sync,onSyncPending,onRequestLogout,catalog,setCat
     }
     if(adminClassTabs.includes(next) && !selectedClass && !activeClasses.length)next="Classes";
     setPage(next);
-    setSelected(null);
     setQuery("");
     setDialog(null);
     window.scrollTo(0,0);
@@ -511,10 +508,16 @@ function AdminPortal({demo,hub,sync,onSyncPending,onRequestLogout,catalog,setCat
     setDialog(null);
     setStatus("Assessment scores released.");
   }
-  function openStudentAction(name,student) {
+  function openStudentAction(name,student,assessment) {
     if(name==="Unlock Student"){
-      const choices=assessments.filter(item=>item.subject===subject && attemptLocks[student.number]?.[item.id]?.draft && !attemptLocks[student.number][item.id].unlockedAt);
-      setDialog({name,student,assessment:choices.length===1 ? choices[0] : null,choices});
+      const classIndex=assessment?.subject ?? subject;
+      const lockedAssessments=(assessment ? [assessment] : assessments).filter(item=>{
+        if(item.subject!==classIndex || !ownsClass(item.subject) || results[student.number]?.[item.id])return false;
+        const lock=attemptLocks[student.number]?.[item.id];
+        return Boolean(lock?.draft && !lock.unlockedAt) || (demo && item.id===demoExamId &&
+          demoClassStudents.some(entry=>entry.number===student.number && entry.status==="Locked") && !unlocked.includes(student.number));
+      });
+      setDialog({name,student,assessment,lockedAssessments});
     } else open(name,student);
   }
   const tabs = (items,active,choose) => <div className="admin-tabs">{items.map(item=>
@@ -543,9 +546,6 @@ function AdminPortal({demo,hub,sync,onSyncPending,onRequestLogout,catalog,setCat
   const quickActions = [["Generate Access Code",()=>open("Generate access code")],["Upload Material",()=>go("Upload material")],["New Assessment",()=>startAssessment()]];
   const nav = name => <button key={name} type="button" onClick={()=>go(name)} aria-current={activeNav===name?"page":undefined}>
     <span><AdminIcon name={name}/></span>{name}</button>;
-  const studentActions = student => <div className="admin-student-actions">
-    {["Issue Exemption Token","Unlock Student","Contact"].map(name=><AdminButton key={name} onClick={()=>openStudentAction(name,student)}>{name}</AdminButton>)}
-  </div>;
   const intro = (heading,description) => <AdminCard className="admin-intro"><h2>{heading}</h2><p>{description}</p></AdminCard>;
   let content;
   switch(page) {
@@ -576,13 +576,12 @@ function AdminPortal({demo,hub,sync,onSyncPending,onRequestLogout,catalog,setCat
       break;
     case "Students":
       content=<AdminCard className="admin-list admin-students">
-        <input className="admin-search" aria-label="Search student name" placeholder="Search student name..." value={query} onChange={event=>{setQuery(event.target.value);setSelected(null);}}/>
+        <input className="admin-search" aria-label="Search student name" placeholder="Search student name..." value={query} onChange={event=>setQuery(event.target.value)}/>
         <div className="admin-rows">{visibleRoster.map(student=>
-          <div className="admin-student-entry" key={student.number}>
-            <AdminStudent student={student}><button type="button" className="admin-more" aria-label={"Actions for "+student.name} aria-expanded={selected===student.number}
-              onClick={()=>setSelected(selected===student.number ? null : student.number)}>···</button></AdminStudent>
-            {selected===student.number && studentActions(student)}
-          </div>)}
+          <AdminStudent key={student.number} student={student}>
+            <SuperadminActions label={"Actions for "+student.name} actions={["Issue Exemption Token","Unlock Student","Contact"]}
+              onSelect={name=>openStudentAction(name,student)}/>
+          </AdminStudent>)}
         {!classRoster.length ? <EmptyState kind="roster"/> : !visibleRoster.length && <p>No students match this search.</p>}</div>
       </AdminCard>;
       break;
@@ -688,7 +687,7 @@ function AdminPortal({demo,hub,sync,onSyncPending,onRequestLogout,catalog,setCat
           {tabs(["All","Submitted","In progress","Not started","Locked","Unlocked"],examFilter,setExamFilter)}
           <div className="admin-rows">{visibleMonitorStudents.map(student=><AdminStudent key={student.number} student={student} detail={student.detail}>
               <div className="admin-row-actions">{student.status==="Locked" && <AdminButton tone="primary" onClick={()=>
-                setDialog({name:"Unlock Student",student,assessment:monitorAssessment,choices:[monitorAssessment]})}>Unlock</AdminButton>}<MonitorStatus status={student.status}/></div>
+                openStudentAction("Unlock Student",student,monitorAssessment)}>Unlock</AdminButton>}<MonitorStatus status={student.status}/></div>
             </AdminStudent>)}
             {!visibleMonitorStudents.length && <p>No students in this view.</p>}
           </div>
@@ -767,7 +766,7 @@ function AdminPortal({demo,hub,sync,onSyncPending,onRequestLogout,catalog,setCat
       </div>
     </nav>
     <main className="admin-main">
-      <WorkspaceHeader portal="Admin Portal" title={title} unread={notifications.unread}
+      <WorkspaceHeader portal="Admin Portal" title={page} unread={notifications.unread}
         current={page==="Notifications"} onOpen={()=>go("Notifications")}/>
       {classWorkspace && <div className="admin-class-tabs">{back("All subjects","Classes")}{tabs(adminClassTabs,page,go)}</div>}
       <div key={page} className="portal-page-content">{content}</div>
@@ -839,7 +838,7 @@ function AdminPortal({demo,hub,sync,onSyncPending,onRequestLogout,catalog,setCat
           }}
           onUnlock={(student,id)=>{
             const assessment=assessments.find(item=>item.id===id);
-            if(!assessment || !ownsClass(assessment.subject))return false;
+            if(!assessment || !ownsClass(assessment.subject) || results[student.number]?.[id])return false;
             if(unlockAssessment(assessment,student.number))return true;
             if(!demo || assessment.id!==demoExamId || !demoClassStudents.some(item=>item.number===student.number && item.status==="Locked") ||
               unlocked.includes(student.number))return false;
@@ -1050,13 +1049,22 @@ function AdminDialogBody({dialog,classLabel,recordAssessment,examTitle,onCancel,
     case "Close examination":
       return form(<p>Close {examTitle}? Students will no longer be able to start it.</p>,
         ()=>{onCloseExam();onComplete("Examination closed",examTitle);},"Close examination","danger filled");
-    case "Unlock Student":
-      return dialog.choices.length ? form(<>{summary}<p>Allow this student to resume their assessment.</p>
-        <AdminField label="Assessment"><select name="assessment" defaultValue={dialog.assessment?.id || ""} required>
-          <option value="" disabled>Select assessment</option>{dialog.choices.map(item=><option key={item.id} value={item.id}>{item.title}</option>)}
-        </select></AdminField>{copyStatus && <p role="alert">{copyStatus}</p>}</>,
-        data=>onUnlock(student,data.get("assessment")) ? onComplete("Student unlocked",student.name) : setCopyStatus("This attempt is no longer locked."),
-        "Unlock student") : <>{summary}<p>This student has no locked assessments in this class.</p><AdminButton tone="plain" onClick={onCancel}>Done</AdminButton></>;
+    case "Unlock Student": {
+      const {lockedAssessments}=dialog;
+      if(!lockedAssessments.length)return <>{summary}<p>This student has no locked assessments in this class.</p>
+        <div className="admin-buttons"><AdminButton tone="plain" onClick={onCancel}>Done</AdminButton></div></>;
+      return form(<>{summary}{lockedAssessments.length===1 ?
+        <p>Allow this student to resume <strong>{lockedAssessments[0].title}</strong>?</p> :
+        <p>Allow this student to resume all {lockedAssessments.length} locked assessments in this class?</p>}
+        {copyStatus && <p role="alert">{copyStatus}</p>}</>,()=>{
+        let didUnlock=false;
+        for(const item of lockedAssessments) {
+          if(onUnlock(student,item.id))didUnlock=true;
+        }
+        if(didUnlock)onComplete("Student unlocked",student.name);
+        else setCopyStatus("These attempts are no longer locked.");
+      },"Unlock student");
+    }
     case "Contact":
       return <>{summary}<AdminLabel>Email address</AdminLabel>
         {student.email ? <a className="admin-button plain" href={"mailto:"+student.email}>{student.email}</a> : <p>No email address on file.</p>}

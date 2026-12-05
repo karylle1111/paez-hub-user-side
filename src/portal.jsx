@@ -172,24 +172,45 @@ function DesktopRail({ page, navigate, onRequestLogout, mobile=false }) {
 }
 
 const accessPhotos = [
-  {file:"campus-front", label:"School building and entrance"},
-  {file:"students", label:"Two students reading together"},
-  {file:"campus-aerial", label:"Overhead view of the campus"},
-  {file:"campus-courtyard", label:"School building from the courtyard"},
+  {file:"campus-front.png", label:"School building and entrance"},
+  {file:"students.png", label:"Two students reading together"},
+  {file:"campus-aerial.png", label:"Overhead view of the campus"},
+  {file:"campus-courtyard.png", label:"School building from the courtyard"},
+  {file:"timoteo-paez.png", label:"Bust of Timoteo Paez above his historical marker"},
 ];
 
 function DesktopBrand({role, carousel}) {
   const track = React.useRef(null);
   const [active, setActive] = React.useState(0);
+  const [hovered, setHovered] = React.useState(false);
+  const [focused, setFocused] = React.useState(false);
+
+  const goTo = React.useCallback((index, behavior="auto")=>{
+    const viewport = track.current;
+    viewport.scrollTo({left:index * viewport.clientWidth, behavior});
+  }, []);
+
+  React.useEffect(()=>{
+    if (!carousel || hovered || focused) return;
+    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const timer = window.setInterval(()=>{
+      if (document.hidden || reducedMotion.matches) return;
+      const next = (active + 1) % accessPhotos.length;
+      goTo(next, next === 0 ? "instant" : "auto");
+    }, 3000);
+    return ()=>window.clearInterval(timer);
+  }, [active, carousel, focused, goTo, hovered]);
 
   function move(offset) {
     const next = (active + offset + accessPhotos.length) % accessPhotos.length;
-    const viewport = track.current;
-    viewport.scrollTo({left: next * viewport.clientWidth, behavior:"instant"});
-    setActive(next);
+    goTo(next, Math.abs(next - active) > 1 ? "instant" : "auto");
   }
 
-  return <aside className={carousel ? "desktop-brand access-brand-carousel" : "desktop-brand"}>
+  return <aside className={carousel ? "desktop-brand access-brand-carousel" : "desktop-brand"}
+    onPointerEnter={event=>{if (event.pointerType==="mouse") setHovered(true);}}
+    onPointerLeave={()=>setHovered(false)}
+    onFocus={()=>setFocused(true)}
+    onBlur={event=>{if (!event.currentTarget.contains(event.relatedTarget)) setFocused(false);}}>
     {carousel ? <div className="access-photo-track" ref={track}
       aria-label="School photos" role="region" aria-roledescription="carousel" tabIndex={0}
       onKeyDown={event=>{
@@ -197,20 +218,22 @@ function DesktopBrand({role, carousel}) {
         event.preventDefault();
         move(event.key==="ArrowRight" ? 1 : -1);
       }}
-      onScroll={({currentTarget})=>setActive(Math.round(currentTarget.scrollLeft / currentTarget.clientWidth))}>
+      onScroll={({currentTarget})=>{
+        if (currentTarget.clientWidth) setActive(Math.round(currentTarget.scrollLeft / currentTarget.clientWidth));
+      }}>
       {accessPhotos.map(({file,label}, index)=><div key={file} className="access-photo-slide"
         aria-hidden={index!==active}>
-        <img src={"/assets/paez-access-"+file+".png"} alt={label} draggable={false}/>
+        <img src={"/assets/paez-access-"+file} alt={label} draggable={false}/>
       </div>)}
     </div> : <img className="desktop-brand-art" src="/assets/paez-school-seal.jpg" alt=""/>}
     <div className="desktop-brand-identity">
       <strong>PAEZ</strong>
       <span>{role} Portal</span>
     </div>
-    {carousel && <div className="access-photo-controls">
-      <button type="button" onClick={()=>move(-1)} aria-label="Previous photo">‹</button>
-      <span aria-live="polite">{active + 1} / {accessPhotos.length}</span>
-      <button type="button" onClick={()=>move(1)} aria-label="Next photo">›</button>
+    {carousel && <div className="access-photo-controls" role="group" aria-label="Choose a slideshow photo">
+      {accessPhotos.map(({file,label}, index)=><button key={file} type="button" className="access-photo-dot"
+        aria-label={`Show photo ${index + 1}: ${label}`} aria-current={index===active ? "true" : undefined}
+        onClick={()=>goTo(index, Math.abs(index - active) > 1 ? "instant" : "auto")}/>)}
     </div>}
   </aside>;
 }
