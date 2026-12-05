@@ -1044,7 +1044,7 @@ function AdminDialogBody({dialog,classLabel,recordAssessment,examTitle,onCancel,
       return <><p>{value.detail}</p><output>{value.code}</output><div className="admin-buttons">
         <AdminButton tone="plain" onClick={async()=>{try{await navigator.clipboard.writeText(value.code);setCopyStatus("Copied");}catch{setCopyStatus("Select the code to copy it.");}}}>Copy code</AdminButton>
         {name==="Exemption token ready" && value.data.studentKey && <AdminButton tone="primary"
-          onClick={()=>{if(!onSendToken(value.code,value.data))setCopyStatus("This token expired. Generate a new token.");}}>Send &amp; notify student</AdminButton>}
+          onClick={()=>{if(!onSendToken(value.code,value.data))setCopyStatus("This token is no longer available to send.");}}>Send &amp; notify student</AdminButton>}
         <AdminButton tone="plain" onClick={onCancel}>Done</AdminButton>
       </div><small role="status">{copyStatus}</small></>;
     case "Close examination":

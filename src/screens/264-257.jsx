@@ -71,7 +71,7 @@ export default function MainPagePolished() {
                       </p>
                     </div>
                   </div>
-                  <a className="screen-264-257-button-2 portal-text-action-on-dark" data-node-id="264:301" data-name="Button">
+                  <a className="screen-264-257-button-2" data-node-id="264:301" data-name="Button">
                     <p className="screen-264-257-p-9" data-node-id="264:302">
                       View all
                     </p>

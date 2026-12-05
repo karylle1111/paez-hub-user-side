@@ -83,15 +83,21 @@ export default function LoginPagePolished() {
           </div>
         </div>
         <div className="screen-264-16-container" data-node-id="264:42" data-name="Container">
+          <div className="access-login-marks">
+            <span className="access-login-seal">
+              <img src="/assets/paez-school-seal.jpg" alt="Timoteo Paez Integrated School"/>
+            </span>
+            <img src="/assets/paez-form-mark.png" width="36" height="31" alt="PAEZ Hub"/>
+          </div>
           <div className="screen-264-16-loginform" data-node-id="264:43" data-name="LoginForm">
             <div className="screen-264-16-container-2" data-node-id="264:44" data-name="Container">
               <p className="screen-264-16-p-3" data-node-id="264:45">
                 {role.toUpperCase()} ACCESS
               </p>
               <div className="screen-264-16-heading-2" data-node-id="264:46" data-name="Heading 2">
-                <p className="screen-264-16-p-4" data-node-id="264:47">
+                <h1 className="screen-264-16-p-4" data-node-id="264:47">
                   Welcome back
-                </p>
+                </h1>
               </div>
               <div className="screen-264-16-paragraph" data-node-id="264:48" data-name="Paragraph">
                 <p className="screen-264-16-p-5" data-node-id="264:49">
@@ -143,14 +149,10 @@ export default function LoginPagePolished() {
                   {errors.password && <p className="sign-in-field-error" id="sign-in-password-error" role="alert">{errors.password}</p>}
                 </div>
                 <div className="screen-264-16-container-4" data-node-id="264:70" data-name="Container">
-                  <div className="screen-264-16-label-3" data-node-id="264:71" data-name="Label">
+                  <label className="screen-264-16-label-3" data-node-id="264:71" data-name="Label" htmlFor="remember-email">
                     <input className="portal-checkbox" id="remember-email" name="remember" type="checkbox" defaultChecked={Boolean(rememberedEmail)}/>
-                    <div className="screen-264-16-text-2" data-node-id="264:76" data-name="Text">
-                      <label className="screen-264-16-p-8" htmlFor="remember-email">
-                        Remember me
-                      </label>
-                    </div>
-                  </div>
+                    <span className="screen-264-16-p-8">Remember me</span>
+                  </label>
                   <button type="button" className="screen-264-16-button portal-text-action" data-node-id="264:78" data-name="Button">
                     <p className="screen-264-16-p-9" data-node-id="264:79">
                       Forgot password?

@@ -122,7 +122,8 @@ function DesignNode({ tag, props, slots }) {
   if(routeMap[id]||specialControls.has(id)){
     const native=tag==="button";
     const standalone=(native || tag==="a") && !linkedRows.has(id) && actionNames.test(name || "");
-    const buttonStyle=standalone ? (textActionNames.test(name) ? " portal-text-action" : " portal-cta") : "";
+    const textAction=id==="264:301" || textActionNames.test(name);
+    const buttonStyle=standalone ? (textAction ? " portal-text-action" : " portal-cta") : "";
     props={...props,className:(props.className||"")+" portal-action"+buttonStyle, "aria-label":props["aria-label"]||contentText(slots)||name||"Open", onClick:e=>{e.preventDefault();e.stopPropagation();action(id);}};
     if(native) props.type="button";
     else {
@@ -170,13 +171,47 @@ function DesktopRail({ page, navigate, onRequestLogout, mobile=false }) {
   </nav>;
 }
 
-function DesktopBrand({role}) {
-  return <aside className="desktop-brand">
-    <img className="desktop-brand-art" src="/assets/paez-school-seal.jpg" alt=""/>
+const accessPhotos = [
+  {file:"campus-front", label:"School building and entrance"},
+  {file:"students", label:"Two students reading together"},
+  {file:"campus-aerial", label:"Overhead view of the campus"},
+  {file:"campus-courtyard", label:"School building from the courtyard"},
+];
+
+function DesktopBrand({role, carousel}) {
+  const track = React.useRef(null);
+  const [active, setActive] = React.useState(0);
+
+  function move(offset) {
+    const next = (active + offset + accessPhotos.length) % accessPhotos.length;
+    const viewport = track.current;
+    viewport.scrollTo({left: next * viewport.clientWidth, behavior:"instant"});
+    setActive(next);
+  }
+
+  return <aside className={carousel ? "desktop-brand access-brand-carousel" : "desktop-brand"}>
+    {carousel ? <div className="access-photo-track" ref={track}
+      aria-label="School photos" role="region" aria-roledescription="carousel" tabIndex={0}
+      onKeyDown={event=>{
+        if (!["ArrowLeft","ArrowRight"].includes(event.key)) return;
+        event.preventDefault();
+        move(event.key==="ArrowRight" ? 1 : -1);
+      }}
+      onScroll={({currentTarget})=>setActive(Math.round(currentTarget.scrollLeft / currentTarget.clientWidth))}>
+      {accessPhotos.map(({file,label}, index)=><div key={file} className="access-photo-slide"
+        aria-hidden={index!==active}>
+        <img src={"/assets/paez-access-"+file+".png"} alt={label} draggable={false}/>
+      </div>)}
+    </div> : <img className="desktop-brand-art" src="/assets/paez-school-seal.jpg" alt=""/>}
     <div className="desktop-brand-identity">
       <strong>PAEZ</strong>
       <span>{role} Portal</span>
     </div>
+    {carousel && <div className="access-photo-controls">
+      <button type="button" onClick={()=>move(-1)} aria-label="Previous photo">‹</button>
+      <span aria-live="polite">{active + 1} / {accessPhotos.length}</span>
+      <button type="button" onClick={()=>move(1)} aria-label="Next photo">›</button>
+    </div>}
   </aside>;
 }
 
@@ -437,10 +472,16 @@ function Shell() {
   }
   function sendExemptionToken(code,data) {
     const now=Date.now();
-    if(!data.studentKey || !data.assessmentId || now>=data.end)return false;
+    const token=accessCodes[code];
+    if(!token || token.kind!=="makeup" || token.used || token.sentAt || !token.studentKey || !token.assessmentId || now>=token.end ||
+      token.requestId!==data.requestId)return false;
+    const request=exemptionRequests.find(item=>item.id===token.requestId);
+    if(token.requestId && (!request || request.approvedAt || request.studentKey!==token.studentKey ||
+      request.assessmentId!==token.assessmentId || request.subject!==token.subject ||
+      !isClassFaculty(catalog[token.subject]?.[5],actor,staffAccounts[actor]?.name,demo)))return false;
     setAccessCodes(items=>({...items,[code]:{...items[code],sentAt:now}}));
-    if(data.requestId)setExemptionRequests(items=>items.map(item=>item.id===data.requestId ? {...item,approvedAt:now} : item));
-    log("Sent exemption token",classTitle(catalog[data.subject]));
+    if(request)setExemptionRequests(items=>items.map(item=>item.id===request.id ? {...item,approvedAt:now} : item));
+    log("Sent exemption token",classTitle(catalog[token.subject]));
     return true;
   }
   const studentKey=actor || "demo";
@@ -531,12 +572,14 @@ function Shell() {
     setNotice("Report sent to Superadmin.");
   }
   function requestExemption(data) {
-    if(exemptionRequests.some(item=>item.studentKey===studentKey && item.assessmentId===data.assessmentId && !item.approvedAt))return false;
+    if(!exemptionOptions.some(item=>item.id===data.assessmentId && item.subject===data.subject))
+      return "This assessment is unavailable for exemption requests.";
+    if(exemptionRequests.some(item=>item.studentKey===studentKey && item.assessmentId===data.assessmentId && !item.approvedAt))
+      return "A request for this assessment is already pending.";
     setExemptionRequests(items=>[{...data,id:crypto.randomUUID(),studentKey,
       studentName:studentAccount?.name || "Student",time:Date.now()},...items]);
     log("Requested exemption token",classTitle(catalog[data.subject]));
     setModal("264:1603");
-    return true;
   }
   async function verifyActor(password) {
     const account=staffAccounts[actor];
@@ -672,6 +715,7 @@ function Shell() {
     return <div className="student-class-entry" key={entry[3]}>
       <div className="screen-264-398-subject-row">
         <StudentClassIdentity entry={entry}/>
+        <AdminButton tone="primary student-open-class" onClick={()=>viewClass(index)}>Open class <span aria-hidden="true">›</span></AdminButton>
         <SuperadminActions className="student-class-actions" label={"Options for "+entry[1]}
           actions={["Open class",muteAction,...(canRestore || activeClasses.includes(index) ? [archiveAction] : [])]}
           onSelect={label=>{
@@ -681,7 +725,6 @@ function Shell() {
             else {setClassToArchive(index);setModal("archive-class");}
           }}/>
       </div>
-      <AdminButton tone="primary" onClick={()=>viewClass(index)}>Open class ›</AdminButton>
     </div>;
   })}</div> : <EmptyState kind={empty}/>;
   const currentEntry=catalog[currentClass];
@@ -691,8 +734,10 @@ function Shell() {
     description={availableExam ? classTitle(catalog[availableExam.subject]) : currentEntry ? "Find your class materials and available assessments." : "Join a class to see its study materials and assessments."}
     action={availableExam ? ()=>openAssessment(availableExam) : ()=>navigate(currentEntry ? TASKS : CLASSES)}
     actionLabel={availableExam ? "Continue to exam" : currentEntry ? "View assessments" : "Join a class"}/>;
-  const currentClassCard=currentEntry ? <button type="button" className="screen-264-257-classcard student-current-class"
-    onClick={()=>viewClass(currentClass)}><StudentClassIdentity entry={currentEntry}/><span>Open class ›</span></button> : <EmptyState kind="current"/>;
+  const currentClassCard=currentEntry ? <div className="student-current-class">
+    <StudentClassIdentity entry={currentEntry}/>
+    <AdminButton tone="primary student-open-class" onClick={()=>viewClass(currentClass)}>Open class <span aria-hidden="true">›</span></AdminButton>
+  </div> : <EmptyState kind="current"/>;
   const homeModules=<StudentMaterials catalog={catalog} materials={visibleMaterials.filter(item=>activeClasses.includes(item.subject))}
     onOpen={openStudentMaterial}/>;
   const latestResult=latestAssessment ? <button type="button" className="student-result-row" onClick={()=>openAssessment(latestAssessment)}>
@@ -753,7 +798,7 @@ function Shell() {
     }),
     ...Object.entries(accessCodes).flatMap(([code,access])=>{
       const item=classAssessments.find(item=>item.id===access.assessmentId);
-      if(access.kind!=="makeup" || !access.sentAt || access.studentKey!==studentKey || !item || !visibleClassUpdates.includes(access.subject))return [];
+      if(access.kind!=="makeup" || !access.sentAt || access.studentKey!==studentKey || !item)return [];
       const entry=catalog[access.subject];
       return [{id:"token-"+code+"-"+access.sentAt,category:"Assessment access",title:"Exemption token issued: "+item.title,
         detail:(entry[5].faculty || "Your teacher")+" · "+classTitle(entry)+" · "+timestamp(access.start)+" – "+timestamp(access.end)+" PHT",
@@ -767,9 +812,10 @@ function Shell() {
     })
   ]);
   const notifications=useNotificationFeed(updates,demo ? "demo" : actor);
+  const exemptionOptions=classAssessments.filter(item=>classLifecycle(catalog[item.subject],clock)==="Active" && !submissions[item.id]);
   const context={page,action,openNotifications:()=>navigate(page==="264:1612" ? prior : "264:1612"),
     role,signIn,signupDetails,completeSignup,studentAccount,demo,filter,setFilter,notifications,catalog,requestExemption,
-    exemptionOptions:classAssessments.filter(item=>classLifecycle(catalog[item.subject],clock)==="Active" && !submissions[item.id]),
+    exemptionOptions,
     exemptionRequests:ownRequests.map(item=>({...item,classLabel:classTitle(catalog[item.subject]),
       assessmentTitle:assessments.find(assessment=>assessment.id===item.assessmentId)?.title || "Assessment"})),
     validateEmail:address=>acceptsAccountEmail(role,address,staffAccounts[address.toLowerCase()]),
@@ -820,7 +866,8 @@ function Shell() {
       <main className={`portal-screen ${layout}`} data-screen={page} data-access-role={role.toLowerCase()}>
         {page===STAFF_SETUP ? <StaffInviteSetup invitations={staffInvitations} onAccept={acceptStaffInvite} onBack={()=>navigate(START)}/> :
           <Screen key={page===START ? role : page}/>}
-        {isAccountAccess && <DesktopBrand role={page===START ? role : page===STAFF_SETUP ? "Staff" : "Student"}/>}
+        {isAccountAccess && <DesktopBrand role={page===START ? role : page===STAFF_SETUP ? "Staff" : "Student"}
+          carousel={page!==ACCOUNT_CREATED}/>}
       </main>
     </div>
     <dialog className={`portal-dialog${modal==="staff" ? " staff-dialog" : ""}`} ref={dialog} onCancel={()=>setModal(null)}

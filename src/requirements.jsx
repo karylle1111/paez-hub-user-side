@@ -525,42 +525,47 @@ function AcademicDetails({academic,email,onSave,onClose}) {
 }
 
 function ExemptionRequestForm({catalog,assessments,student,onCancel,onSubmit}) {
-  const [subject,setSubject]=React.useState("");
+  const subjects=[...new Set(assessments.map(item=>item.subject))];
+  const [subject,setSubject]=React.useState(()=>subjects.length===1 ? String(subjects[0]) : "");
   const [assessmentId,setAssessmentId]=React.useState("");
   const [file,setFile]=React.useState(null);
   const [error,setError]=React.useState("");
   const entry=subject==="" ? null : catalog[Number(subject)];
-  const options=assessments.filter(item=>item.subject===Number(subject));
-  const academic=student?.academic;
-  return <form className="spec-form" onSubmit={event=>{
+  const options=entry ? assessments.filter(item=>item.subject===Number(subject)) : [];
+  const selected=options.find(item=>item.id===assessmentId);
+  const academic={
+    grade:student?.academic?.grade || entry?.[5].grade,
+    strand:normalizeStrand(student?.academic?.strand || entry?.[5].strand),
+    section:student?.academic?.section || entry?.[2]
+  };
+  const academicPlaceholder=subjects.length ? "Select a subject" : "—";
+  return <form className="spec-form spec-dialog-body exemption-request-form" onSubmit={event=>{
     event.preventDefault();
     const reason=new FormData(event.currentTarget).get("reason").trim();
-    if(!entry || !options.some(item=>item.id===assessmentId) || !reason){
+    if(!selected || !reason){
       setError("Choose a subject and assessment and enter a reason.");
       return;
     }
-    if(!onSubmit({subject:Number(subject),assessmentId,reason,file,academic:{
-      grade:academic?.grade || entry[5].grade,
-      strand:normalizeStrand(academic?.strand || entry[5].strand),
-      section:academic?.section || entry[2]
-    }}))setError("A request for this assessment is already pending.");
+    const message=onSubmit({subject:selected.subject,assessmentId:selected.id,reason,file,academic});
+    if(message)setError(message);
   }}>
-    <h2>Request an exemption token</h2>
+    <PortalPanelHeading title="Request an exemption token"/>
     {assessments.length ? <>
+      <div className="exemption-request-academics">
+        <PortalDetails rows={[["Grade level",academic.grade || academicPlaceholder],["Strand",academic.strand || academicPlaceholder],
+          ["Section",academic.section || academicPlaceholder]]}/>
+      </div>
       <div className="assessment-question-fields">
-        <AdminField label="Grade level" value={academic?.grade || entry?.[5].grade || "—"} disabled/>
-        <AdminField label="Strand" value={normalizeStrand(academic?.strand || entry?.[5].strand) || "—"} disabled/>
-        <AdminField label="Section" value={academic?.section || entry?.[2] || "—"} disabled/>
         <AdminField label="Subject"><select value={subject} required onChange={event=>{
           setSubject(event.target.value);setAssessmentId("");setError("");
-        }}><option value="" disabled>Select subject</option>{[...new Set(assessments.map(item=>item.subject))].map(index=>
+        }}><option value="" disabled>Select subject</option>{subjects.map(index=>
           <option key={index} value={index}>{classTitle(catalog[index])}</option>)}</select></AdminField>
-        <AdminField label="Assessment"><select value={assessmentId} disabled={!entry} required onChange={event=>setAssessmentId(event.target.value)}>
+        <AdminField label="Assessment"><select value={assessmentId} disabled={!entry} required onChange={event=>{setAssessmentId(event.target.value);setError("");}}>
           <option value="" disabled>Select assessment</option>{options.map(item=><option key={item.id} value={item.id}>{item.title}</option>)}
         </select></AdminField>
-        <AdminField label="Teacher" value={assessmentId ? entry?.[5].faculty || "—" : "—"} disabled/>
       </div>
-      <AdminField label="Reason"><textarea name="reason" maxLength={500} required/></AdminField>
+      {selected && <PortalDetails rows={[["Teacher",entry[5].faculty || "Teacher name unavailable"]]}/>}
+      <AdminField label="Reason"><textarea name="reason" rows={3} maxLength={500} placeholder="Explain why you need an exemption token" required/></AdminField>
       <AdminField label="Supporting file (optional)"><input type="file" accept=".pdf,.jpg,.jpeg,.png" aria-describedby="exemption-file-limit"
         onChange={event=>{
           const files=event.currentTarget.files;
@@ -571,7 +576,7 @@ function ExemptionRequestForm({catalog,assessments,student,onCancel,onSubmit}) {
           }
           setFile(next || null);setError("");
         }}/></AdminField>
-      <p id="exemption-file-limit">One PDF, JPG or PNG, up to 3 MB.</p>
+      <small id="exemption-file-limit">One PDF, JPG or PNG, up to 3 MB.</small>
     </> : <p>No assessments are available for an exemption request in your enrolled classes.</p>}
     {error && <p role="alert" className="assessment-error">{error}</p>}
     <div className="admin-buttons"><AdminButton tone="plain" onClick={onCancel}>Cancel</AdminButton>
@@ -1017,6 +1022,7 @@ function AssessmentAccess({item,token,onStart,onClose,samplePin,unavailable,cloc
   const [error,setError]=React.useState("");
   const [kind,setKind]=React.useState(token ? "makeup" : "pin");
   const canUsePin=clock>=scheduleTime(item.start) && clock<assessmentClosing(item);
+  const canEnterCode=!unavailable && !lock && (kind==="makeup" || canUsePin);
   const accessField=(method,label)=><form className="spec-form" key={method} onSubmit={event=>{
         event.preventDefault();
         const code=new FormData(event.currentTarget).get("code");
@@ -1025,22 +1031,31 @@ function AssessmentAccess({item,token,onStart,onClose,samplePin,unavailable,cloc
         {method==="pin" && samplePin && <p>Demo session PIN · <strong>{samplePin}</strong></p>}
         <AdminField label={label} name="code" inputMode="numeric" pattern="[0-9]{4}" maxLength={4}
           defaultValue={method==="makeup" ? token : ""} autoComplete="off" required/>
-        <AdminButton tone="primary" type="submit">{method==="makeup" ? "Enter" : "Start assessment"}</AdminButton>
+        {error && <p className="assessment-error" role="alert">{error}</p>}
+        <div className="admin-buttons">
+          <AdminButton tone="plain" onClick={onClose}>Cancel</AdminButton>
+          <AdminButton tone="primary" type="submit">{method==="makeup" ? "Enter" : "Start assessment"}</AdminButton>
+        </div>
       </form>;
   return <section className="spec-form">
     <PortalDetails compact rows={[["Scheduled start",timestamp(scheduleTime(item.start))+" PHT"],["Scheduled end",timestamp(scheduleTime(item.end))+" PHT"]]}/>
     {item.instructions && <p className="assessment-instructions">{item.instructions}</p>}
-    {unavailable ? <p>This class is read-only.</p> : lock ? lock.unlockedAt ?
-      <AdminButton tone="primary" onClick={()=>{if(!onStart("","resume"))setError("This attempt is no longer available.");}}>Resume assessment</AdminButton> :
-      <p role="status">Your attempt was locked after the assessment tab was hidden three times. Ask your teacher to unlock it.</p> : <>
+    {unavailable ? <p>This class is read-only.</p> : lock ?
+      !lock.unlockedAt && <p role="status">Your attempt was locked after the assessment tab was hidden three times. Ask your teacher to unlock it.</p> : <>
       <p>Keep the assessment tab visible. The app records when the tab is hidden and locks your attempt after three events.</p>
       <SpecTabs tabs={["Session PIN","Exemption token"]} active={kind==="pin" ? "Session PIN" : "Exemption token"}
         onChange={label=>{setKind(label==="Session PIN" ? "pin" : "makeup");setError("");}}/>
       {kind==="makeup" ? accessField("makeup","Exemption token") : canUsePin ? accessField("pin","Session PIN") :
         <p>The session PIN works during the scheduled assessment window.</p>}
     </>}
-    {error && <p className="assessment-error" role="alert">{error}</p>}
-    <AdminButton tone="plain" onClick={onClose}>Cancel</AdminButton>
+    {!canEnterCode && <>
+      {error && <p className="assessment-error" role="alert">{error}</p>}
+      <div className="admin-buttons">
+        <AdminButton tone="plain" onClick={onClose}>Cancel</AdminButton>
+        {!unavailable && lock?.unlockedAt && <AdminButton tone="primary"
+          onClick={()=>{if(!onStart("","resume"))setError("This attempt is no longer available.");}}>Resume assessment</AdminButton>}
+      </div>
+    </>}
   </section>;
 }
 
