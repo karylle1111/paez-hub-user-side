@@ -1,10 +1,12 @@
 const fs = require("node:fs");
 const http = require("node:http");
+const https = require("node:https");
 const path = require("node:path");
 const vm = require("node:vm");
 const { createHash, randomInt, randomUUID } = require("node:crypto");
 const { compileTailwind } = require("./tailwind-compiler.cjs");
 
+const backendUrl = new URL(process.env.BACKEND_URL || "https://paezhub-backend-production.up.railway.app");
 const root = __dirname;
 const withTestAccounts = process.argv.includes("--test-accounts");
 const port = Number(process.env.PORT || 3000);
@@ -183,7 +185,7 @@ fs.watch(root, (_event, name) => {
 
 const server = http.createServer((request, response) => {
   const pathname = new URL(request.url, "http://127.0.0.1").pathname;
-    const authEndpoints = {
+  const authEndpoints = {
     "/api/assessments/accept-recovery": "/accept_answer_recovery.php",
     "/api/assessments/reject-recovery": "/reject_answer_recovery.php",
     "/api/assessments/recovery-requests": "/list_answer_recovery_requests.php",
@@ -218,7 +220,7 @@ const server = http.createServer((request, response) => {
     "/api/modules/list": "/list_modules.php",
     "/api/modules/upload": "/upload_module.php",
     "/api/classes/students": "/class_students.php",
-        "/api/classes/remove-student": "/remove_class_student.php",
+    "/api/classes/remove-student": "/remove_class_student.php",
     "/api/classes/join": "/join_class.php",
     "/api/classes/student": "/list_student_classes.php",
     "/api/classes/archive": "/set_class_archive.php",
@@ -251,8 +253,8 @@ const server = http.createServer((request, response) => {
     "/api/accounts/activity": "/list_account_activity.php",
     "/api/superadmin/overview": "/superadmin_overview.php",
     "/api/superadmin/system-status": "/system_status.php",
-        "/api/superadmin/backups": "/backup_jobs.php",
-            "/api/superadmin/backups/download": "/backup_download.php",
+    "/api/superadmin/backups": "/backup_jobs.php",
+    "/api/superadmin/backups/download": "/backup_download.php",
     "/api/superadmin/classes": "/list_superadmin_classes.php",
     "/api/auth/logout": "/logout.php",
     "/api/auth/register": "/register_student.php",
@@ -261,12 +263,20 @@ const server = http.createServer((request, response) => {
   };
 
   if (authEndpoints[pathname]) {
-    const backendRequest = http.request({
-      hostname: "127.0.0.1",
-      port: 8000,
-      path: authEndpoints[pathname] + new URL(request.url, "http://127.0.0.1").search,
+    const client = backendUrl.protocol === "https:" ? https : http;
+    const targetPath = backendUrl.pathname.replace(/\/$/, "") +
+      authEndpoints[pathname] +
+      new URL(request.url, "http://127.0.0.1").search;
+    const headers = { ...request.headers, host: backendUrl.host };
+    delete headers["accept-encoding"];
+
+    const backendRequest = client.request({
+      protocol: backendUrl.protocol,
+      hostname: backendUrl.hostname,
+      port: backendUrl.port || (backendUrl.protocol === "https:" ? 443 : 80),
+      path: targetPath,
       method: request.method,
-      headers: { ...request.headers, host: "127.0.0.1:8000" },
+      headers,
     }, backendResponse => {
       response.writeHead(backendResponse.statusCode, backendResponse.headers);
       backendResponse.pipe(response);
@@ -358,6 +368,5 @@ server.on("error", error => {
 });
 rebuild();
 rebuildStyles().then(() => {
-  server.listen(port, "127.0.0.1", () => console.log("Open http://127.0.0.1:" + port));
+  server.listen(port, "0.0.0.0", () => console.log("Listening on http://0.0.0.0:" + port));
 });
-
