@@ -4,8 +4,14 @@ const imgIcon = "./assets/3a5010af-1d03-4cae-9d5c-6a9838bad51a.svg";
 const imgIcon1 = "./assets/5b34b89e-1905-4186-8f16-f5a03c1f8d3e.svg";
 const imgIcon2 = "./assets/11103be9-72f5-4637-b82f-fd9c0a988551.svg";
 
+const signInSubtitles = {
+  Student: "Sign in to continue to your classroom dashboard.",
+  Admin: "Sign in to manage your classes and assessments.",
+  Superadmin: "Sign in to manage system settings and user access.",
+};
+
 export default function LoginPagePolished() {
-  const {role, openStaffAccess, signIn, openStaffInvite, openStaffWorkspace, validateEmail} = React.useContext(State);
+  const {role, navigate, openStaffAccess, signIn, openStaffInvite, validateEmail} = React.useContext(State);
   const [errors, setErrors] = React.useState({});
   const [busy, setBusy] = React.useState(false);
   const [showPassword,setShowPassword] = React.useState(false);
@@ -83,12 +89,9 @@ export default function LoginPagePolished() {
           </div>
         </div>
         <div className="screen-264-16-container" data-node-id="264:42" data-name="Container">
-          <div className="access-login-marks">
-            <span className="access-login-seal">
-              <img src="/assets/paez-school-seal.jpg" alt="Timoteo Paez Integrated School"/>
-            </span>
-            <img src="/assets/paez-form-mark.png" width="36" height="31" alt="PAEZ Hub"/>
-          </div>
+          <span className="access-brand-mark access-school-seal">
+            <img src="/assets/paez-school-seal.jpg" alt="Timoteo Paez Integrated School"/>
+          </span>
           <div className="screen-264-16-loginform" data-node-id="264:43" data-name="LoginForm">
             <div className="screen-264-16-container-2" data-node-id="264:44" data-name="Container">
               <p className="screen-264-16-p-3" data-node-id="264:45">
@@ -96,12 +99,12 @@ export default function LoginPagePolished() {
               </p>
               <div className="screen-264-16-heading-2" data-node-id="264:46" data-name="Heading 2">
                 <h1 className="screen-264-16-p-4" data-node-id="264:47">
-                  Welcome back
+                  Welcome back!
                 </h1>
               </div>
               <div className="screen-264-16-paragraph" data-node-id="264:48" data-name="Paragraph">
                 <p className="screen-264-16-p-5" data-node-id="264:49">
-                  {isStudent ? "Log in to continue to your classroom dashboard." : `Sign in to your ${role.toLowerCase()} workspace.`}
+                  {signInSubtitles[role]}
                 </p>
               </div>
             </div>
@@ -120,7 +123,7 @@ export default function LoginPagePolished() {
                     </div>
                     <div className="screen-264-16-text-input field-frame" data-node-id="264:59">
                       <input className="field-control" id="sign-in-username" name="username" autoComplete="username" inputMode="email" autoCapitalize="none" spellCheck={false} required defaultValue={rememberedEmail}
-                        placeholder={"Enter your "+emailLabel(role).toLowerCase()} aria-invalid={Boolean(errors.username)}
+                        placeholder="name@gmail.com" aria-invalid={Boolean(errors.username)}
                         aria-describedby={errors.username ? "sign-in-username-error" : undefined} onChange={clearError}/>
                     </div>
                     <div className="screen-264-16-div-8" />
@@ -140,7 +143,7 @@ export default function LoginPagePolished() {
                     </div>
                     <div className="screen-264-16-password-input field-frame spec-password" data-node-id="264:68">
                       <input className="field-control" id="sign-in-password" name="password" type={showPassword ? "text" : "password"} autoComplete="current-password" required
-                        placeholder="Enter your password" aria-invalid={Boolean(errors.password)}
+                        placeholder="••••••••" aria-invalid={Boolean(errors.password)}
                         aria-describedby={errors.password ? "sign-in-password-error" : undefined} onChange={clearError}/>
                       <button type="button" aria-pressed={showPassword} aria-label={showPassword ? "Hide password" : "Show password"} onClick={()=>setShowPassword(value=>!value)}><PasswordEye visible={showPassword}/></button>
                     </div>
@@ -169,30 +172,19 @@ export default function LoginPagePolished() {
                 </button>
               </form>
             </div>
-            {isStudent && <a className="screen-264-16-container-margin" data-node-id="264:84" data-name="Container:margin">
-              <div className="screen-264-16-container-5" data-node-id="264:85" data-name="Container">
-                <div className="screen-264-16-text-2" data-node-id="264:86" data-name="Text">
-                  <p className="screen-264-16-p-11" data-node-id="264:87">
-                    No account yet?
-                  </p>
-                </div>
-                <div className="screen-264-16-button portal-text-action" data-node-id="264:88" data-name="Button">
-                  <p className="screen-264-16-p-9" data-node-id="264:89">
-                    Create student account
-                  </p>
-                </div>
-              </div>
-            </a>}
-            {isStudent
-              ? <div className="staff-signin-footer">
+            <div className="staff-signin-footer">
+              {isStudent ? (
+                <>
+                  <button type="button" className="access-role-switch" onClick={() => navigate(SIGNUP)}>Create student account</button>
                   <button type="button" className="access-role-switch" aria-haspopup="dialog" onClick={openStaffAccess}>Staff sign-in</button>
-                  <button type="button" className="access-role-switch" onClick={openStaffWorkspace}>Open student demo</button>
-                </div>
-              : <div className="staff-signin-footer">
+                </>
+              ) : (
+                <>
                   <button type="button" className="access-role-switch" disabled={busy} onClick={openStaffAccess}>Change portal</button>
                   <button type="button" className="access-role-switch" disabled={busy} onClick={openStaffInvite}>Accept staff invite</button>
-                  <button type="button" className="access-role-switch" disabled={busy} onClick={openStaffWorkspace}>Open demo workspace</button>
-                </div>}
+                </>
+              )}
+            </div>
           </div>
         </div>
       </div>

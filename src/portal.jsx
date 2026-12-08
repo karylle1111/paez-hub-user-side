@@ -154,7 +154,7 @@ function DesktopRail({ page, navigate, onRequestLogout, mobile=false }) {
   return <nav className={"desktop-rail"+(mobile ? " student-exam-rail" : "")} aria-label="Portal navigation">
     <button type="button" className="desktop-rail-home portal-action" aria-label="Portal home"
       onClick={() => navigate(HOME)}>
-      <img src="/assets/paez-rail-mark.png" alt=""/>
+      <SystemLogo alt=""/>
     </button>
     <div className="desktop-rail-primary">
       {tab(HOME, "Home", "home")}
@@ -179,7 +179,7 @@ const accessPhotos = [
   {file:"timoteo-paez.png", label:"Bust of Timoteo Paez above his historical marker"},
 ];
 
-function DesktopBrand({role, carousel}) {
+function DesktopBrand({title, subtitle, carousel}) {
   const track = React.useRef(null);
   const [active, setActive] = React.useState(0);
   const [hovered, setHovered] = React.useState(false);
@@ -225,10 +225,12 @@ function DesktopBrand({role, carousel}) {
         aria-hidden={index!==active}>
         <img src={"/assets/paez-access-"+file} alt={label} draggable={false}/>
       </div>)}
-    </div> : <img className="desktop-brand-art" src="/assets/paez-school-seal.jpg" alt=""/>}
+    </div> : null}
     <div className="desktop-brand-identity">
-      <strong>PAEZ</strong>
-      <span>{role} Portal</span>
+      {title === "PAEZHub"
+        ? <strong className="access-wordmark"><b>PAEZ</b>Hub</strong>
+        : <strong>{title}</strong>}
+      {subtitle && <span>{subtitle}</span>}
     </div>
     {carousel && <div className="access-photo-controls" role="group" aria-label="Choose a slideshow photo">
       {accessPhotos.map(({file,label}, index)=><button key={file} type="button" className="access-photo-dot"
@@ -395,55 +397,28 @@ function StaffInviteSetup({ invitations, onAccept, onBack }) {
     </section>
   );
 }
-function useWorkspaceState(demo,initial,initialDemo=initial) {
-  const [regular,setRegular]=React.useState(initial);
-  const [sample,setSample]=React.useState(initialDemo);
-  return demo ? [sample,setSample] : [regular,setRegular];
-}
 function Shell() {
   const [page,setPage]=React.useState(START);
   const [role,setRole]=React.useState("Student");
-  const [demo,setDemo]=React.useState(false);
-  const [demoWindow]=React.useState(()=>({start:Date.now()-60000,end:Date.now()+7*dayMs}));
+  const demo = false;
   const [staffSession,setStaffSession]=React.useState(null);
   const [staffInvitations,setStaffInvitations]=React.useState({});
   const [registeredAccounts,setRegisteredAccounts]=React.useState(()=>typeof previewAccounts==="undefined" ? {} : previewAccounts);
-  const [demoAccounts,setDemoAccounts]=React.useState({});
-  const [staffAccounts,setStaffAccounts]=demo ? [demoAccounts,setDemoAccounts] : [registeredAccounts,setRegisteredAccounts];
+  const [staffAccounts,setStaffAccounts]=[registeredAccounts,setRegisteredAccounts];
   const [actor,setActor]=React.useState("");
-  const [catalog,setCatalog]=useWorkspaceState(demo,[],demoClasses);
-  const [assessments,setAssessments]=useWorkspaceState(demo,[],()=>[{
-    id:demoExamId,title:"Midterm Examination",type:"Midterm Exam",state:"Published",subject:0,
-    start:manilaDateTime(demoWindow.start),end:manilaDateTime(demoWindow.end),asynchronous:true,minutes:20,
-    instructions:"Select one answer, then review and submit your response.",
-    questions:[{id:"demo-osi",kind:"single",prompt:"Which OSI layer is responsible for routing packets between different networks?",
-      choices:["Physical layer","Data Link layer","Network layer","Transport layer"],answer:"C",points:1}]
-  }]);
-  const [materials,setMaterials]=useWorkspaceState(demo,[],()=>[
-    ["Network Fundamentals",true],
-    ["OSI Model Quick Guide",true],
-    ["Conic Sections Practice",false]
-  ].map(([title,visible])=>{
-    const file=demoHandout(title);
-    return {title:file.name,visible,subject:0,files:[file],file,postedAt:Date.now()};
-  }));
-  const [reports,setReports]=useWorkspaceState(demo,[]);
-  const [logs,setLogs]=useWorkspaceState(demo,[]);
-  const [accessCodes,setAccessCodes]=useWorkspaceState(demo,{},()=>({
-    [demoPin]:{subject:0,kind:"pin",assessmentId:demoExamId,...demoWindow}
-  }));
-  const [exemptionRequests,setExemptionRequests]=useWorkspaceState(demo,[]);
-  const [attemptLocks,setAttemptLocks]=useWorkspaceState(demo,{});
-  const [tabActivity,setTabActivity]=useWorkspaceState(demo,{},demoTabActivity);
-  const [backupSnapshots,setBackupSnapshots]=useWorkspaceState(demo,{});
-  const [memberships,setMemberships]=useWorkspaceState(demo,{});
-  const [results,setResults]=useWorkspaceState(demo,{},()=>Object.fromEntries(demoClassStudents
-    .filter(student=>student.status==="Submitted").map(student=>[student.number,{
-      [demoExamId]:{score:1,total:1,correctCount:1,submittedAt:Date.now()}
-    }])));
-  const [inProgress,setInProgress]=useWorkspaceState(demo,{},()=>({
-    [demoExamId]:demoClassStudents.filter(student=>student.status==="In progress").map(student=>student.number)
-  }));
+  const [catalog,setCatalog]=React.useState([]);
+  const [assessments,setAssessments]=React.useState([]);
+  const [materials,setMaterials]=React.useState([]);
+  const [reports,setReports]=React.useState([]);
+  const [logs,setLogs]=React.useState([]);
+  const [accessCodes,setAccessCodes]=React.useState({});
+  const [exemptionRequests,setExemptionRequests]=React.useState([]);
+  const [attemptLocks,setAttemptLocks]=React.useState({});
+  const [tabActivity,setTabActivity]=React.useState({});
+  const [backupSnapshots,setBackupSnapshots]=React.useState({});
+  const [memberships,setMemberships]=React.useState({});
+  const [results,setResults]=React.useState({});
+  const [inProgress,setInProgress]=React.useState({});
   const [activeStudentClass,setActiveStudentClass]=React.useState(null);
   const [utility,setUtility]=React.useState(null);
   const [attempt,setAttempt]=React.useState(null);
@@ -451,19 +426,19 @@ function Shell() {
   const [studentMaterial,setStudentMaterial]=React.useState(null);
   const [showClassModules,setShowClassModules]=React.useState(false);
   const [clock,setClock]=React.useState(Date.now);
-  const staffNotificationHistory=useWorkspaceState(demo,{});
+  const staffNotificationHistory=React.useState({});
   const utilityDialog=React.useRef(null);
   const [signupDetails,setSignupDetails]=React.useState(null);
-  const [sync,setSync]=useWorkspaceState(demo,{pending:0,failed:0,lastSyncedAt:null});
-  const [syncHistory,setSyncHistory]=useWorkspaceState(demo,[]);
+  const [sync,setSync]=React.useState({pending:0,failed:0,lastSyncedAt:null});
+  const [syncHistory,setSyncHistory]=React.useState([]);
   const [modal,setModal]=React.useState(null);
   const [confirmSignOut,setConfirmSignOut]=React.useState(false);
   const [prior,setPrior]=React.useState(HOME);
   const [notice,setNotice]=React.useState("");
   const [worksheets,setWorksheets]=React.useState({});
   const [filter,setFilter]=React.useState("All");
-  const [studentArchived,setStudentArchived]=useWorkspaceState(demo,{});
-  const [studentMuted,setStudentMuted]=useWorkspaceState(demo,{});
+  const [studentArchived,setStudentArchived]=React.useState({});
+  const [studentMuted,setStudentMuted]=React.useState({});
   const [classToArchive,setClassToArchive]=React.useState(null);
   const dialog=React.useRef();
   const visibilitySending = React.useRef(false);
@@ -563,45 +538,6 @@ React.useEffect(() => {
     setSyncHistory(history=>[...history.slice(-7),sample]);
   },[demo,sync.pending,sync.lastSyncedAt]);
   React.useEffect(()=>{
-    if (!demo) return;
-
-    const expiring=catalog.map((entry,index)=>({entry,index,status:classLifecycle(entry,clock)}));
-    const autoArchived=expiring.filter(({entry,status})=>status==="Archived" && !entry[5].archivedAt);
-    const purging=expiring.filter(({entry,status})=>status==="Purged" && !entry[5].purged);
-    const accounts=Object.entries(staffAccounts).filter(([,account])=>account.deletedAt && clock-account.deletedAt>=30*dayMs);
-    if(autoArchived.length || purging.length) {
-      const purgeSet=new Set(purging.map(({index})=>index));
-      const archiveSet=new Set(autoArchived.map(({index})=>index));
-      setCatalog(items=>items.map((entry,index)=>purgeSet.has(index) ? ["","","",entry[3],0,{purged:true}] :
-        archiveSet.has(index) ? [...entry.slice(0,5),{...entry[5],archivedAt:clock,archivedBy:"System auto-archive"}] : entry));
-      if(purgeSet.size) {
-        const removed=new Set(assessments.filter(item=>purgeSet.has(item.subject)).map(item=>item.id));
-        setAssessments(items=>items.filter(item=>!purgeSet.has(item.subject)));
-        setMaterials(items=>items.filter(item=>!purgeSet.has(item.subject)));
-        setExemptionRequests(items=>items.filter(item=>!purgeSet.has(item.subject)));
-        setAccessCodes(items=>Object.fromEntries(Object.entries(items).filter(([,item])=>!purgeSet.has(item.subject))));
-        setAttemptLocks(items=>Object.fromEntries(Object.entries(items).map(([student,locks])=>
-          [student,Object.fromEntries(Object.entries(locks).filter(([id])=>!removed.has(id)))])));
-        setTabActivity(items=>Object.fromEntries(Object.entries(items).map(([student,entries])=>
-          [student,Object.fromEntries(Object.entries(entries).filter(([id])=>!removed.has(id)))])));
-        setResults(items=>Object.fromEntries(Object.entries(items).map(([student,submissions])=>[student,Object.fromEntries(Object.entries(submissions).filter(([id])=>!removed.has(id)))])));
-      }
-      for(const {entry} of autoArchived)log("Auto-archived class",classTitle(entry),"System");
-      if(purgeSet.size)log("Purged expired classes",String(purgeSet.size),"System");
-    }
-    if(accounts.length) {
-      const emails=new Set(accounts.map(([email])=>email));
-      const removeExpiredAccounts=items=>Object.fromEntries(Object.entries(items).filter(([email])=>!emails.has(email)));
-      setStaffAccounts(removeExpiredAccounts);
-      setMemberships(removeExpiredAccounts);
-      setAttemptLocks(removeExpiredAccounts);
-      setTabActivity(removeExpiredAccounts);
-      setResults(removeExpiredAccounts);
-      setExemptionRequests(items=>items.filter(item=>!emails.has(item.studentKey)));
-      log("Purged expired accounts",String(emails.size),"System");
-    }
-  },[clock,demo]);
-  React.useEffect(()=>{
     const expired=Object.entries(attemptLocks).flatMap(([student,locks])=>Object.entries(locks).flatMap(([id,lock])=>{
       const draft=lock?.draft;
       const assessment=assessments.find(item=>item.id===id);
@@ -645,10 +581,6 @@ React.useEffect(() => {
     window.scrollTo(0,0);
   }
 
-  function openStaffWorkspace() {
-    setStaffSession(role);
-    window.scrollTo(0,0);
-  }
   React.useEffect(() => {
     let active = true;
 
@@ -1148,7 +1080,8 @@ try {
       if (data.user.role === "Student") {
         navigate(HOME);
       } else {
-        openStaffWorkspace();
+        setStaffSession(user.role);
+        window.scrollTo(0,0);
       }
     } catch {
       return "Cannot reach the login server. Check that both servers are running.";
@@ -2528,7 +2461,7 @@ React.useEffect(() => {
         ["Section verification", studentAccount?.academic?.status_label],
     ["Class Adviser", studentAccount?.academic?.adviser_name],
     ["Section status update", sectionStatusError || null],
-    ["Account status",demo ? "Demo workspace" : signedInAccount ? "Active" : null],["System UUID",signedInAccount?.user_uuid]
+    ["Account status",signedInAccount ? "Active" : null],["System UUID",signedInAccount?.user_uuid]
   ].filter(([,value])=>value)}/>;
   const visibleClassUpdates=enrolledClasses.filter(index=>!mutedForStudent.includes(index));
   const ownRequests=exemptionRequests.filter(item=>item.studentKey===studentKey && enrolledClasses.includes(item.subject));
@@ -2863,7 +2796,6 @@ tokenRevokedAt: item.token_revoked_at,
     classList:page===ARCHIVED_CLASSES ? classRows(archivedClasses,"archived") : classRows(activeClasses,"enrolled"),
     archivedCount:archivedClasses.length,enrolledCount:activeClasses.length,homeHero,currentClassCard,homeModules,taskBoard,profileDetails,latestResult,classHero,classWork,
     navigate,showOverlay:setModal,openAccountSettings:kind=>setUtility(kind),openReport:()=>setUtility("issue"),
-    openStaffWorkspace:()=>{setDemo(true);setActor("");if(role==="Student")navigate(HOME);else openStaffWorkspace();},
     openStaffInvite:()=>navigate(STAFF_SETUP),openStaffAccess:()=>setModal("staff"),goHome:()=>navigate(HOME),
     unread:notifications.unread,worksheets,setWorksheets};
   function requestSignOut() {
@@ -2915,7 +2847,6 @@ try {
     clearAttempt();
     setAssessmentAccess(null);
     setActiveStudentClass(null);
-    setDemo(false);
     setStudentMaterial(null);
     setClassToArchive(null);
     setFilter("All");
@@ -2929,7 +2860,8 @@ try {
       <main className={`portal-screen ${layout}`} data-screen={page} data-access-role={role.toLowerCase()}>
         {page===STAFF_SETUP ? <StaffInviteSetup invitations={staffInvitations} onAccept={acceptStaffInvite} onBack={()=>navigate(START)}/> :
           <Screen key={page===START ? role : page}/>}
-        {isAccountAccess && <DesktopBrand role={page===START ? role : page===STAFF_SETUP ? "Staff" : "Student"}
+        {isAccountAccess && <DesktopBrand title={page===START || page===SIGNUP ? "PAEZHub" : "PAEZ"}
+          subtitle={page===STAFF_SETUP ? "Staff Portal" : page===ACCOUNT_CREATED ? "Student Portal" : undefined}
           carousel={page!==ACCOUNT_CREATED}/>}
       </main>
     </div>
@@ -2939,7 +2871,7 @@ try {
       aria-describedby={modal==="staff" ? "staff-picker-description" : undefined}>
       {modal==="staff"&&<section className="staff-picker">
         <header className="staff-picker-header">
-          <img src="/assets/paez-rail-mark.png" width="40" height="40" alt=""/>
+          <SystemLogo size={48} alt=""/>
           <div>
             <h2 id="staff-picker-title">Choose your portal</h2>
             <p id="staff-picker-description">Select your staff workspace.</p>
@@ -3158,4 +3090,55 @@ try {
   </>;
 }
 
-ReactDOM.createRoot(document.getElementById("root")).render(<Shell/>);
+function StartupSplash({onComplete}) {
+  const [isExiting, setIsExiting] = React.useState(false);
+
+  React.useEffect(() => {
+    const exitTimer = setTimeout(() => setIsExiting(true), 1750);
+    const doneTimer = setTimeout(onComplete, 2280);
+    return () => {
+      clearTimeout(exitTimer);
+      clearTimeout(doneTimer);
+    };
+  }, [onComplete]);
+
+  return <div className={isExiting ? "startup-splash is-exiting" : "startup-splash"}
+    role="status" aria-label="Loading PAEZHub">
+    <div className="startup-splash-content">
+      <div className="startup-splash-mark" aria-hidden="true">
+        <div className="startup-splash-badge">
+          <img src="/assets/paez-form-mark.png" width="46" height="46" alt=""/>
+        </div>
+      </div>
+      <div className="startup-splash-title-mask">
+        <h1 className="startup-splash-title">PAEZ<span>Hub</span></h1>
+      </div>
+      <p className="startup-splash-subtitle">Classroom Portal</p>
+      <div className="startup-splash-track" aria-hidden="true">
+        <div className="startup-splash-fill"/>
+      </div>
+    </div>
+  </div>;
+}
+
+function Portal() {
+  const [showSplash, setShowSplash] = React.useState(() => {
+    try {
+      return !sessionStorage.getItem("paezhub_booted");
+    } catch {
+      return true;
+    }
+  });
+
+  const finishSplash = React.useCallback(() => {
+    try { sessionStorage.setItem("paezhub_booted", "1"); } catch {}
+    setShowSplash(false);
+  }, []);
+
+  return <>
+    <div className="portal-app-content" inert={showSplash ? "" : undefined}><Shell/></div>
+    {showSplash && <StartupSplash onComplete={finishSplash}/>}
+  </>;
+}
+
+ReactDOM.createRoot(document.getElementById("root")).render(<Portal/>);
