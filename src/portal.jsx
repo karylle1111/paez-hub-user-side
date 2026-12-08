@@ -138,17 +138,6 @@ function H(tag, props, ...slots) {
   const id=props?.["data-node-id"];
   return id ? React.createElement(DesignNode,{key:props.key,tag,props,slots}) : React.createElement(tag,props,...slots);
 }
-function SystemLogo({ size = 40, alt = "" }) {
-  return (
-    <img
-      src="/assets/paez-form-mark.png"
-      width={size}
-      height={size}
-      alt={alt}
-      style={{ width: size, height: size, objectFit: "contain", borderRadius: 10 }}
-    />
-  );
-}
 
 function DesktopRail({ page, navigate, onRequestLogout, mobile=false }) {
   const section = portalSections[page];
