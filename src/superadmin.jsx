@@ -7,7 +7,12 @@ const demoHub = {name:"PAEZ-HUB-01",model:"Intel Core i5-8400T Mini PC",cloudCap
 const superadminPrimary = [
   ["Overview", "home", [[superadminHome]]],
   ["Hubs & Sync", "hubs", [[superadminSync]]],
-  ["People & Access", "people", [["Users & Academic Structure","People directory"],["Class archives"]]],
+["People & Access", "people", [
+  ["Users & Academic Structure", "People directory"],
+  ["Strand management"],
+  ["Section management"],
+  ["Class archives"],
+]],
   ["Storage & Backups", "storage", [["Cloud & Storage","Storage & Backups"],["Support triage"]]],
 ];
 const superadminMoreSections = superadminPrimary.slice(3);
@@ -57,12 +62,1014 @@ function EdgeHubSnapshot({hub,sync,onSyncPending}) {
   </>;
 }
 
+function AccountActivityLog({ demo, actor, previewLogs }) {
+  const [logs, setLogs] = React.useState([]);
+  const [loading, setLoading] = React.useState(!demo);
+  const [error, setError] = React.useState("");
+  const [hasMore, setHasMore] = React.useState(false);
+  const [reload, setReload] = React.useState(0);
+
+  React.useEffect(() => {
+    if (demo) {
+      setLoading(false);
+      setError("");
+      return;
+    }
+
+    const controller = new AbortController();
+    let active = true;
+
+    async function loadActivity() {
+      setLoading(true);
+      setError("");
+      setLogs([]);
+      setHasMore(false);
+
+      try {
+        const response = await fetch("/api/accounts/activity", {
+          cache: "no-store",
+          signal: controller.signal,
+        });
+
+        const data = await response.json();
+
+        if (!response.ok || !Array.isArray(data.logs)) {
+          throw new Error(
+            data.error || "Could not load account activity."
+          );
+        }
+
+        const savedLogs = data.logs.map(item => {
+          const time = Date.parse(
+            item.occurred_at.replace(" ", "T") + "+08:00"
+          );
+
+          if (!Number.isFinite(time)) {
+            throw new Error(
+              "The Hub returned an invalid activity timestamp."
+            );
+          }
+
+          return { ...item, time };
+        });
+
+        if (!active) return;
+
+        setLogs(savedLogs);
+        setHasMore(Boolean(data.has_more));
+      } catch (error) {
+        if (active && error.name !== "AbortError") {
+          setError(
+            error.message || "Could not reach the Hub."
+          );
+        }
+      } finally {
+        if (active) setLoading(false);
+      }
+    }
+
+    loadActivity();
+
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [demo, actor, reload]);
+
+  if (demo) {
+    return <ActivityLog logs={previewLogs} />;
+  }
+
+  return (
+    <>
+      <AdminCard>
+        <h2>Account activity</h2>
+
+        <p>
+          Saved student, Admin, and Superadmin activities:
+          sign-ins, class creation and enrollment, assessment
+          drafts, publishing, submissions, and account-management
+          changes.
+        </p>
+
+        <div className="admin-buttons">
+          <AdminButton
+            tone="plain"
+            disabled={loading}
+            onClick={() => setReload(value => value + 1)}
+          >
+            {loading ? "Loading..." : "Refresh activity"}
+          </AdminButton>
+        </div>
+
+        {loading && (
+          <p role="status">Loading saved account activity...</p>
+        )}
+
+        {error && (
+          <p className="assessment-error" role="alert">
+            {error}
+          </p>
+        )}
+
+        {!loading && !error && hasMore && (
+          <p>
+            Showing the latest 200 events. Search and date
+            filters apply to these loaded events.
+          </p>
+        )}
+      </AdminCard>
+
+      {!loading && !error && (
+        <ActivityLog logs={logs} />
+      )}
+    </>
+  );
+}
+
+function SuperadminStrands({ demo }) {
+  const [strands, setStrands] = React.useState([]);
+  const [loading, setLoading] = React.useState(!demo);
+  const [busy, setBusy] = React.useState(false);
+  const [error, setError] = React.useState("");
+  const [status, setStatus] = React.useState("");
+  const [reload, setReload] = React.useState(0);
+  const [form, setForm] = React.useState(null);
+  const [name, setName] = React.useState("");
+  const submitting = React.useRef(false);
+
+  React.useEffect(() => {
+    if (demo) return;
+
+    const controller = new AbortController();
+    let active = true;
+
+    async function load() {
+      setLoading(true);
+      setError("");
+
+      try {
+        const response = await fetch("/api/strands/manage", {
+          cache: "no-store",
+          signal: controller.signal,
+        });
+        const data = await response.json();
+
+        if (!response.ok) {
+          throw new Error(data.error || "Could not load strands.");
+        }
+
+        if (!Array.isArray(data.strands)) {
+          throw new Error("The server returned an invalid strand list.");
+        }
+
+        if (active) setStrands(data.strands);
+      } catch (error) {
+        if (active) {
+          setError(error.message || "Could not connect to the server.");
+        }
+      } finally {
+        if (active) setLoading(false);
+      }
+    }
+
+    load();
+
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [demo, reload]);
+
+  function open(action, strand = null) {
+    setForm({ action, strand });
+    setName(strand?.name || "");
+    setError("");
+    setStatus("");
+  }
+
+  async function save(event) {
+    event.preventDefault();
+
+    if (demo || !form || loading || submitting.current) return;
+
+    const { action, strand } = form;
+    const payload = { action };
+
+    if (action === "create" || action === "edit") {
+      payload.name = name.trim();
+
+      if (!payload.name) {
+        setError("Enter the strand name.");
+        return;
+      }
+    }
+
+    if (strand) {
+      payload.id = strand.id;
+      payload.original_name = strand.name;
+      payload.original_is_active = strand.is_active;
+    }
+
+    submitting.current = true;
+    setBusy(true);
+    setError("");
+    setStatus("");
+
+    try {
+      const response = await fetch("/api/strands/save", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.error || "Could not save the strand.");
+      }
+
+      if (!data.strand?.id ||
+          (strand && data.strand.id !== strand.id)) {
+        throw new Error("Reload the list to check the saved strand.");
+      }
+
+      const messages = {
+        create: "Strand created.",
+        edit: "Strand updated.",
+        delete: "Strand deleted. Existing records were preserved.",
+        restore: "Strand restored.",
+      };
+
+      setStatus(messages[action]);
+      setForm(null);
+      setReload(value => value + 1);
+    } catch (error) {
+      setError(error.message || "Could not connect to the server.");
+    } finally {
+      submitting.current = false;
+      setBusy(false);
+    }
+  }
+
+  if (demo) {
+    return (
+      <AdminCard>
+        <h2>Strand management</h2>
+        <p>Sign in as a Superadmin to manage saved strands.</p>
+      </AdminCard>
+    );
+  }
+
+  return (
+    <AdminCard>
+      <h2>Strand management</h2>
+      <p>
+        Manage the strands available when teachers create classes.
+        Deleted strands can be restored.
+      </p>
+
+      {status && <p role="status">{status}</p>}
+      {error && <p className="assessment-error" role="alert">{error}</p>}
+      {loading && <p role="status">Loading strands...</p>}
+
+      <div className="admin-buttons">
+        <AdminButton
+          tone="primary"
+          disabled={busy || loading || !!form}
+          onClick={() => open("create")}
+        >
+          Create strand
+        </AdminButton>
+        <AdminButton
+          tone="plain"
+          disabled={busy || loading}
+          onClick={() => {
+            setForm(null);
+            setReload(value => value + 1);
+          }}
+        >
+          Reload list
+        </AdminButton>
+      </div>
+
+      {form && (
+        <form className="spec-form" onSubmit={save} aria-busy={busy}>
+          <h3>
+            {{
+              create: "Create strand",
+              edit: "Edit strand",
+              delete: "Delete strand?",
+              restore: "Restore strand?",
+            }[form.action]}
+          </h3>
+
+          {["create", "edit"].includes(form.action) ? (
+            <>
+              <AdminField label="Strand name">
+                <input
+                  value={name}
+                  onChange={event => setName(event.target.value)}
+                  maxLength={50}
+                  required
+                  disabled={busy}
+                />
+              </AdminField>
+              {form.action === "edit" && (
+                <p>
+                  Existing classes and student academic profiles
+                  will use the updated strand name.
+                </p>
+              )}
+            </>
+          ) : (
+            <p>
+              {form.action === "delete"
+                ? `Delete "${form.strand.name}" from available strand selections? Existing classes and records will be preserved.`
+                : `Make "${form.strand.name}" available again?`}
+            </p>
+          )}
+
+          <div className="admin-buttons">
+            <AdminButton
+              tone="plain"
+              disabled={busy}
+              onClick={() => {
+                setForm(null);
+                setError("");
+              }}
+            >
+              Cancel
+            </AdminButton>
+            <AdminButton
+              type="submit"
+              tone={form.action === "delete" ? "danger" : "primary"}
+              disabled={busy || loading}
+            >
+              {busy ? "Saving..." : "Confirm"}
+            </AdminButton>
+          </div>
+        </form>
+      )}
+
+      {!loading && (
+        <div className="admin-record-scroll">
+          <table className="admin-table">
+            <thead>
+              <tr>
+                <th scope="col">Strand</th>
+                <th scope="col">Status</th>
+                <th scope="col">Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {strands.map(strand => (
+                <tr key={strand.id}>
+                  <th scope="row">{strand.name}</th>
+                  <td>{strand.is_active ? "Active" : "Deleted"}</td>
+                  <td>
+                    <div className="admin-buttons">
+                      {strand.is_active ? (
+                        <>
+                          <AdminButton
+                            tone="plain"
+                            disabled={busy || !!form}
+                            onClick={() => open("edit", strand)}
+                          >
+                            Edit
+                          </AdminButton>
+                          <AdminButton
+                            tone="danger"
+                            disabled={busy || !!form}
+                            onClick={() => open("delete", strand)}
+                          >
+                            Delete
+                          </AdminButton>
+                        </>
+                      ) : (
+                        <AdminButton
+                          tone="primary"
+                          disabled={busy || !!form}
+                          onClick={() => open("restore", strand)}
+                        >
+                          Restore
+                        </AdminButton>
+                      )}
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {!strands.length && <p>No strands found.</p>}
+        </div>
+      )}
+    </AdminCard>
+  );
+}
+
+function SuperadminSections({ demo }) {
+  const [data, setData] = React.useState({
+    sections: [],
+    strands: [],
+    advisers: [],
+  });
+  const [loading, setLoading] = React.useState(!demo);
+  const [ready, setReady] = React.useState(false);
+  const [busy, setBusy] = React.useState(false);
+  const [error, setError] = React.useState("");
+  const [status, setStatus] = React.useState("");
+  const [reload, setReload] = React.useState(0);
+  const [form, setForm] = React.useState(null);
+  const submitting = React.useRef(false);
+
+  React.useEffect(() => {
+    if (demo) return;
+
+    const controller = new AbortController();
+    let active = true;
+
+    async function load() {
+      setLoading(true);
+      setReady(false);
+      setError("");
+
+      try {
+        const response = await fetch("/api/sections/manage", {
+          cache: "no-store",
+          signal: controller.signal,
+        });
+        const result = await response.json();
+
+        if (!response.ok) {
+          throw new Error(result.error || "Could not load sections.");
+        }
+
+        if (
+          !Array.isArray(result.sections) ||
+          !Array.isArray(result.strands) ||
+          !Array.isArray(result.advisers)
+        ) {
+          throw new Error("The server returned invalid section data.");
+        }
+
+        if (active) {
+          setData(result);
+          setReady(true);
+        }
+      } catch (error) {
+        if (active) {
+          setError(error.message || "Could not connect to the server.");
+        }
+      } finally {
+        if (active) setLoading(false);
+      }
+    }
+
+    load();
+
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [demo, reload]);
+
+  function open(action, section = null) {
+    setError("");
+    setStatus("");
+    setForm({
+      action,
+      section,
+      name: section?.name || "",
+      grade: section?.grade || "Grade 11",
+      strand_id: data.strands.some(
+        item => item.id === section?.strand_id
+      ) ? section.strand_id : "",
+      adviser_id: data.advisers.some(
+        item => item.id === section?.adviser_id
+      ) ? section.adviser_id : "",
+    });
+  }
+
+  function change(field, value) {
+    setForm(current => ({ ...current, [field]: value }));
+  }
+
+  async function save(event) {
+    event.preventDefault();
+
+    if (
+      demo || !form || !ready || loading ||
+      submitting.current
+    ) return;
+
+    const payload = { action: form.action };
+
+    if (form.section) {
+      payload.id = form.section.id;
+      payload.expected_version = form.section.assignment_version;
+    }
+
+    if (["create", "edit"].includes(form.action)) {
+      Object.assign(payload, {
+        name: form.name.trim(),
+        grade: form.grade,
+        strand_id: form.strand_id,
+        adviser_id: form.adviser_id,
+      });
+    }
+
+    submitting.current = true;
+    setBusy(true);
+    setError("");
+    setStatus("");
+
+    try {
+      const response = await fetch("/api/sections/save", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const result = await response.json();
+
+      if (!response.ok) {
+        throw new Error(result.error || "Could not save the section.");
+      }
+
+      if (
+        !result.section?.id ||
+        (form.section && result.section.id !== form.section.id)
+      ) {
+        throw new Error("Reload the list to check the saved section.");
+      }
+
+      setStatus(result.message || "Section saved.");
+      setForm(null);
+      setReady(false);
+      setReload(value => value + 1);
+    } catch (error) {
+      setError(error.message || "Could not connect to the server.");
+    } finally {
+      submitting.current = false;
+      setBusy(false);
+    }
+  }
+
+  if (demo) {
+    return (
+      <AdminCard>
+        <h2>Official sections</h2>
+        <p>Sign in as a Superadmin to manage official sections.</p>
+      </AdminCard>
+    );
+  }
+
+  return (
+    <AdminCard>
+      <h2>Official sections</h2>
+      <p>
+        Create official sections and assign each section’s Class Adviser.
+        Deleted sections retain their records and can be restored.
+      </p>
+
+      {status && <p role="status">{status}</p>}
+      {error && <p className="assessment-error" role="alert">{error}</p>}
+      {loading && <p role="status">Loading official sections...</p>}
+
+      <div className="admin-buttons">
+        <AdminButton
+          tone="primary"
+          disabled={busy || loading || !ready || !!form}
+          onClick={() => open("create")}
+        >
+          Create section
+        </AdminButton>
+        <AdminButton
+          tone="plain"
+          disabled={busy || loading}
+          onClick={() => {
+            setForm(null);
+            setReady(false);
+            setReload(value => value + 1);
+          }}
+        >
+          Reload list
+        </AdminButton>
+      </div>
+
+      {ready && !data.advisers.length && (
+        <p>
+          An active Admin account is required before assigning a Class Adviser.
+        </p>
+      )}
+      {ready && !data.strands.length && (
+        <p>Create or restore a strand before creating a section.</p>
+      )}
+
+      {form && (
+        <form className="spec-form" onSubmit={save} aria-busy={busy}>
+          <h3>
+            {{
+              create: "Create section",
+              edit: "Edit section",
+              delete: "Delete section?",
+              restore: "Restore section?",
+            }[form.action]}
+          </h3>
+
+          {["create", "edit"].includes(form.action) ? (
+            <>
+              <AdminField
+                label="Section name"
+                value={form.name}
+                maxLength={40}
+                required
+                disabled={busy}
+                onChange={event => change("name", event.target.value)}
+              />
+
+              <AdminField label="Grade level">
+                <select
+                  value={form.grade}
+                  required
+                  disabled={busy}
+                  onChange={event => change("grade", event.target.value)}
+                >
+                  <option>Grade 11</option>
+                  <option>Grade 12</option>
+                </select>
+              </AdminField>
+
+              <AdminField label="Strand">
+                <select
+                  value={form.strand_id}
+                  required
+                  disabled={busy}
+                  onChange={event => change("strand_id", event.target.value)}
+                >
+                  <option value="">Choose strand</option>
+                  {data.strands.map(item => (
+                    <option key={item.id} value={item.id}>
+                      {item.name}
+                    </option>
+                  ))}
+                </select>
+              </AdminField>
+
+              <AdminField label="Class Adviser">
+                <select
+                  value={form.adviser_id}
+                  required
+                  disabled={busy}
+                  onChange={event => change("adviser_id", event.target.value)}
+                >
+                  <option value="">Choose Admin</option>
+                  {data.advisers.map(item => (
+                    <option key={item.id} value={item.id}>
+                      {item.name || item.email} — {item.email}
+                    </option>
+                  ))}
+                </select>
+              </AdminField>
+
+              <p>
+                Section membership requires approval from the designated
+                Class Adviser.
+              </p>
+            </>
+          ) : (
+            <p>
+              {form.action === "delete"
+                ? `Delete "${form.section.name}" from available sections? Membership and verification records will be preserved.`
+                : `Restore "${form.section.name}"? Its strand and assigned adviser must still be available.`}
+            </p>
+          )}
+
+          <div className="admin-buttons">
+            <AdminButton
+              tone="plain"
+              disabled={busy}
+              onClick={() => {
+                setForm(null);
+                setError("");
+              }}
+            >
+              Cancel
+            </AdminButton>
+            <AdminButton
+              type="submit"
+              tone={form.action === "delete" ? "danger" : "primary"}
+              disabled={busy || loading || !ready}
+            >
+              {busy ? "Saving..." : "Confirm"}
+            </AdminButton>
+          </div>
+        </form>
+      )}
+
+      {!loading && ready && (
+        <div className="admin-record-scroll">
+          <table className="admin-table">
+            <thead>
+              <tr>
+                {[
+                  "Section", "Grade level", "Strand",
+                  "Class Adviser", "Status", "Actions",
+                ].map(label => (
+                  <th scope="col" key={label}>{label}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {data.sections.map(section => (
+                <tr key={section.id}>
+                  <th scope="row">{section.name}</th>
+                  <td>{section.grade}</td>
+                  <td>{section.strand}</td>
+                  <td>
+                    {section.adviser_name || section.adviser_email}
+                    <br />
+                    <small>{section.adviser_email}</small>
+                    {!section.adviser_available && (
+                      <p>Assign an available Admin using Edit.</p>
+                    )}
+                    {!section.strand_active && (
+                      <p>Select an active strand using Edit.</p>
+                    )}
+                  </td>
+                  <td>{section.deleted_at ? "Deleted" : "Active"}</td>
+                  <td>
+                    <div className="admin-buttons">
+                      <AdminButton
+                        tone="plain"
+                        disabled={busy || !!form}
+                        onClick={() => open("edit", section)}
+                      >
+                        Edit
+                      </AdminButton>
+                      <AdminButton
+                        tone={section.deleted_at ? "primary" : "danger"}
+                        disabled={busy || !!form}
+                        onClick={() => open(
+                          section.deleted_at ? "restore" : "delete",
+                          section
+                        )}
+                      >
+                        {section.deleted_at ? "Restore" : "Delete"}
+                      </AdminButton>
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {!data.sections.length && <p>No official sections created yet.</p>}
+        </div>
+      )}
+    </AdminCard>
+  );
+}
+
+function SuperadminClassDirectory({ governance }) {
+  const { demo, actor } = governance;
+  const [classes, setClasses] = React.useState([]);
+  const [view, setView] = React.useState("Archived");
+  const [search, setSearch] = React.useState("");
+  const [loading, setLoading] = React.useState(!demo);
+  const [error, setError] = React.useState("");
+  const [reload, setReload] = React.useState(0);
+
+  React.useEffect(() => {
+    if (demo) {
+      setLoading(false);
+      setError("");
+      return;
+    }
+
+    const controller = new AbortController();
+    let active = true;
+
+    async function loadClasses() {
+      setLoading(true);
+      setError("");
+      setClasses([]);
+
+      try {
+        const response = await fetch("/api/superadmin/classes", {
+          cache: "no-store",
+          signal: controller.signal,
+        });
+
+        const data = await response.json();
+
+        if (!response.ok || !Array.isArray(data.classes)) {
+          throw new Error(
+            data.error || "Could not load the class directory."
+          );
+        }
+
+        if (active) setClasses(data.classes);
+      } catch (error) {
+        if (active && error.name !== "AbortError") {
+          setError(
+            error.message || "Could not reach the Hub."
+          );
+        }
+      } finally {
+        if (active) setLoading(false);
+      }
+    }
+
+    loadClasses();
+
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [demo, actor, reload]);
+
+  if (demo) {
+    return <ClassArchive {...governance} />;
+  }
+
+  const query = search.trim().toLowerCase();
+
+  const visible = classes.filter(item =>
+    (view === "All classes" || item.status === view) &&
+    [
+      item.subject,
+      item.grade,
+      item.strand,
+      item.section,
+      item.teacher_name,
+      item.teacher_email,
+    ].join(" ").toLowerCase().includes(query)
+  );
+
+  return (
+    <AdminCard>
+      <h2>Class directory and archives</h2>
+      <p>View saved classes across all teachers.</p>
+
+      <SpecTabs
+        tabs={["Archived", "Active", "All classes"]}
+        active={view}
+        onChange={setView}
+      />
+
+      <div className="spec-form">
+        <AdminField
+          label="Search classes"
+          type="search"
+          placeholder="Subject, grade, strand, section, or teacher"
+          value={search}
+          onChange={event => setSearch(event.target.value)}
+        />
+
+        <div className="admin-buttons">
+          <AdminButton
+            tone="plain"
+            disabled={loading}
+            onClick={() => setReload(value => value + 1)}
+          >
+            {loading ? "Loading..." : "Refresh classes"}
+          </AdminButton>
+
+          {!loading && !error && (
+            <p role="status">
+              {visible.length} matching classes
+            </p>
+          )}
+        </div>
+      </div>
+
+      {loading ? (
+        <p role="status">Loading classes from the Hub...</p>
+      ) : error ? (
+        <p className="assessment-error" role="alert">
+          {error}
+        </p>
+      ) : (
+        <SpecTable
+          headers={[
+            "Subject",
+            "Grade and strand",
+            "Section",
+            "Teacher",
+            "Enrolled",
+            "Status",
+          ]}
+          rows={visible.map(item => [
+            item.id,
+            item.subject,
+            item.grade + " · " + item.strand,
+            item.section,
+            <>
+              <strong>{item.teacher_name}</strong>
+              <div>{item.teacher_email}</div>
+            </>,
+            item.enrolled_count,
+            item.status,
+          ])}
+          empty="No classes match this view."
+        />
+      )}
+    </AdminCard>
+  );
+}
+
 function SuperadminOverview({hub,sync,syncHistory,governance,onNavigate}) {
   const {accounts,catalog,clock,reports,logs,backupSnapshots}=governance;
-  const openBugs=reports.filter(item=>item.kind!=="Feedback" && item.status!=="Resolved").length;
-  const activeUsers=Object.values(accounts).filter(account=>["Student","Admin"].includes(account.role) && !account.suspended && !account.deletedAt && !account.purged).length;
-  const activeClasses=catalog.filter(entry=>classLifecycle(entry,clock)==="Active").length;
-  const backup=backupSnapshots["Cloud & Storage"];
+
+  const [overview, setOverview] = React.useState(null);
+  const [overviewLoading, setOverviewLoading] = React.useState(
+    !governance.demo
+  );
+  const [overviewError, setOverviewError] = React.useState("");
+  const [overviewReload, setOverviewReload] = React.useState(0);
+
+  React.useEffect(() => {
+    if (governance.demo) {
+      setOverviewLoading(false);
+      setOverviewError("");
+      return;
+    }
+
+    const controller = new AbortController();
+    let active = true;
+
+    async function loadOverview() {
+      setOverviewLoading(true);
+      setOverviewError("");
+      setOverview(null);
+
+      try {
+        const response = await fetch("/api/superadmin/overview", {
+          cache: "no-store",
+          signal: controller.signal,
+        });
+
+        const data = await response.json();
+        const counts = data.overview;
+
+        if (!response.ok) {
+          throw new Error(
+            data.error || "Could not load the overview."
+          );
+        }
+
+        if (
+          !counts ||
+          ![
+            counts.active_users,
+            counts.active_classes,
+            counts.open_bug_reports,
+          ].every(value => Number.isInteger(value) && value >= 0)
+        ) {
+          throw new Error(
+            "The Hub returned invalid overview counts."
+          );
+        }
+
+        if (active) setOverview(counts);
+      } catch (error) {
+        if (active && error.name !== "AbortError") {
+          setOverviewError(
+            error.message || "Could not reach the Hub."
+          );
+        }
+      } finally {
+        if (active) setOverviewLoading(false);
+      }
+    }
+
+    loadOverview();
+
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [governance.demo, governance.actor, overviewReload]);
+
+  const openBugs = governance.demo
+    ? reports.filter(item =>
+        item.kind !== "Feedback" && item.status !== "Resolved"
+      ).length
+    : overview?.open_bug_reports ?? null;
+
+  const activeUsers = governance.demo
+    ? Object.values(accounts).filter(account =>
+        !account.suspended && !account.deletedAt && !account.purged
+      ).length
+    : overview?.active_users ?? null;
+
+  const activeClasses = governance.demo
+    ? catalog.filter(entry =>
+        classLifecycle(entry, clock) === "Active"
+      ).length
+    : overview?.active_classes ?? null;
+  const backup = governance.demo
+    ? backupSnapshots["Cloud & Storage"]
+    : null;
   const lastSync=sync.lastSyncedAt ? timestamp(sync.lastSyncedAt)+" PHT" : "Awaiting first sync";
   const peak=Math.max(1,...syncHistory.map(sample=>sample.pending));
   const attention=[
@@ -78,9 +1085,40 @@ function SuperadminOverview({hub,sync,syncHistory,governance,onNavigate}) {
           <h2 id="overview-snapshot">{hub?.name || "Workspace summary"}</h2>
         </div>
         <dl className="superadmin-summary">
-          {[["Last hub sync",lastSync],["Active users",activeUsers],["Active classes",activeClasses],["Open bug reports",openBugs]].map(([label,value])=>
-            <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
+          {[
+            ["Last hub sync", lastSync],
+            ["Active users", activeUsers],
+            ["Active classes", activeClasses],
+            ["Open bug reports", openBugs],
+          ].map(([label, value]) => (
+            <div key={label}>
+              <dt>{label}</dt>
+              <dd>{value ?? "—"}</dd>
+            </div>
+          ))}
         </dl>
+
+        {!governance.demo && (
+          <div>
+            <AdminButton
+              tone="plain"
+              disabled={overviewLoading}
+              onClick={() =>
+                setOverviewReload(value => value + 1)
+              }
+            >
+              {overviewLoading ? "Loading..." : "Refresh overview"}
+            </AdminButton>
+
+            {overviewLoading && (
+              <p role="status">Loading counts from the Hub...</p>
+            )}
+
+            {overviewError && (
+              <p role="alert">{overviewError}</p>
+            )}
+          </div>
+        )}
       </div>
     </section>
     <div className="superadmin-dashboard-panels">
@@ -92,7 +1130,13 @@ function SuperadminOverview({hub,sync,syncHistory,governance,onNavigate}) {
               <span>{label}</span><strong>{count}</strong>
             </button>
           </li>)}
-        </ul> : <p>No failed syncs, pending records, or open bugs.</p>}
+        </ul> : (
+          <p>
+            {!governance.demo && !overview
+              ? "Account and support counts are not available yet."
+              : "No failed syncs, pending records, or open bugs."}
+          </p>
+        )}
       </AdminCard>
       <AdminCard className="superadmin-chart">
         <h2>Sync activity</h2>
@@ -114,7 +1158,11 @@ function SuperadminOverview({hub,sync,syncHistory,governance,onNavigate}) {
         <AdminButton tone="plain" onClick={()=>onNavigate("Cloud & Storage")}>View storage and backups</AdminButton>
       </AdminCard>
     </div>
-    <ActivityLog logs={logs}/>
+    <AccountActivityLog
+      demo={governance.demo}
+      actor={governance.actor}
+      previewLogs={logs}
+    />
   </div>;
 }
 
@@ -174,14 +1222,24 @@ function SuperadminInvite({onCreate,onClose}) {
       const inviteCode=await onCreate(fields.get("role"),email);
       if(!inviteCode)setError("An account already exists for that email.");
       else setCode(inviteCode);
-    } catch {setError("Could not generate an invite code. Try again while connected to the Hub.");}
+    } catch (error) {
+      setError(
+        error.message ||
+        "Could not generate an invite code. Try again while connected to the Hub."
+      );
+    }
     finally {setBusy(false);}
   }
 
   return <>
     <h2 id="superadmin-dialog-title">{code ? "Staff invite ready" : "Invite staff"}</h2>
     {code ? <>
-      <p>Share this single-use code with the recipient. It works in this preview until you refresh.</p>
+      <p>
+  Share this single-use code privately with the recipient.
+  Hub invitations expire after 24 hours and remain valid after refresh.
+  Creating a replacement invitation for the same email invalidates
+  the previous code. Demo invitations last only until refresh.
+</p>
       <div className="superadmin-modal-card">
         <AdminField label="Invite code" readOnly value={code} onFocus={event=>event.currentTarget.select()}/>
       </div>
@@ -250,7 +1308,29 @@ function SuperadminActions({actions,onSelect,actionDisabled=()=>false,label="Act
 }
 
 function SuperadminPortal({hub,sync,syncHistory,onSyncPending,onRequestLogout,onCreateInvite,governance,notificationHistory}) {
-  const [page,setPage] = React.useState(superadminHome);
+  const [page, setPage] = React.useState(() => {
+    try {
+      const saved = sessionStorage.getItem("paezhub.superadmin.page");
+
+      const allowed = [
+        ...superadminPrimary.flatMap(([, , destinations]) =>
+          destinations.map(([destination]) => destination)
+        ),
+        superadminProfile,
+        superadminNotifications,
+      ];
+
+      return allowed.includes(saved) ? saved : superadminHome;
+    } catch {
+      return superadminHome;
+    }
+  });
+
+  React.useEffect(() => {
+    try {
+      sessionStorage.setItem("paezhub.superadmin.page", page);
+    } catch {}
+  }, [page]);
   const [panel,setPanel] = React.useState(null);
   const [supportReport,setSupportReport] = React.useState(null);
   const [filter,setFilter] = React.useState("All");
@@ -284,7 +1364,12 @@ function SuperadminPortal({hub,sync,syncHistory,onSyncPending,onRequestLogout,on
       return [];
     })
   ]);
-  const notifications=useNotificationFeed(updates,"Superadmin:"+governance.actor,notificationHistory);
+  const notifications = useNotificationFeed(
+  updates,
+  "Superadmin:" + governance.actor,
+  notificationHistory,
+  Boolean(governance.actor)
+);
 
   React.useEffect(()=>{
     if (panel && !dialog.current.open) dialog.current.showModal();
@@ -339,9 +1424,12 @@ function SuperadminPortal({hub,sync,syncHistory,onSyncPending,onRequestLogout,on
       {page===superadminHome ? <SuperadminOverview hub={hub} sync={sync} syncHistory={syncHistory} governance={governance} onNavigate={navigate}/> :
         page===superadminSync ? <EdgeHubSnapshot hub={hub} sync={sync} onSyncPending={onSyncPending}/> :
         page==="Users & Academic Structure" ? <PeopleDirectory {...governance}/> :
-        page==="Class archives" ? <ClassArchive {...governance}/> :
-        page==="Cloud & Storage" ? <InfrastructureSettings hub={hub} sync={sync} materials={governance.materials}
-          backup={governance.backupSnapshots[page]} onBackup={()=>governance.previewBackup(page)}/> :
+        page==="Strand management" ? <SuperadminStrands demo={governance.demo}/> :
+        page==="Section management" ? <SuperadminSections demo={governance.demo}/> :
+        page==="Class archives" ? <SuperadminClassDirectory governance={governance}/> :
+        page==="Cloud & Storage" ? (
+          <InfrastructureSettings demo={governance.demo}/>
+        ) :
         page==="Support triage" ? <SupportDesk {...governance} initialReport={supportReport}/> :
         page===superadminProfile ? <SuperadminProfile sync={sync} onNavigate={navigate} onRequestLogout={onRequestLogout}
           onInvite={()=>setPanel("Invite staff")} account={governance.accounts[governance.actor]} email={governance.actor}
@@ -356,8 +1444,18 @@ function SuperadminPortal({hub,sync,syncHistory,onSyncPending,onRequestLogout,on
       onCancel={close}>
       {accountSettings.some(([kind])=>kind===panel) ? <>
         <h2 id="superadmin-dialog-title">{panel}</h2>
-        <AccountSettings key={panel} kind={panel} account={governance.accounts[governance.actor]} email={governance.actor} verify={governance.verifyActor}
-          onSave={changes=>{governance.updateAccount(changes,panel);close();}} onClose={close}/>
+        <AccountSettings
+          key={panel}
+          kind={panel}
+          account={governance.accounts[governance.actor]}
+          email={governance.actor}
+          verify={governance.verifyActor}
+          onSave={async changes => {
+            await governance.updateAccount(changes, panel);
+            close();
+          }}
+          onClose={close}
+        />
       </> : panel==="Invite staff" ? <SuperadminInvite onCreate={onCreateInvite} onClose={close}/> :
         panel===superadminMorePanel ? <>
         <h2 id="superadmin-dialog-title">More sections</h2>

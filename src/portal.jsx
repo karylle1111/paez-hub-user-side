@@ -274,29 +274,126 @@ async function staffPasswordDigest(password, salt) {
   return Array.from(new Uint8Array(digest),value=>value.toString(16).padStart(2,"0")).join("");
 }
 
-function StaffInviteSetup({invitations,onAccept,onBack}) {
-  const [code,setCode] = React.useState("");
-  const [invite,setInvite] = React.useState(null);
-  const [error,setError] = React.useState("");
-  if(invite) return <SignupForm className="staff-setup" invite={invite} onBack={onBack}
-    onCreate={(fields,recovery)=>onAccept(code.trim().toUpperCase(),fields,recovery)}/>;
-  return <section className="staff-setup">
-    <p className="staff-setup-label">STAFF ACCESS</p>
-    <h1>Accept a staff invite</h1>
-    <p>Enter the code shared by your Superadmin.</p>
-    <form onSubmit={event=>{
-      event.preventDefault();
-      const invitation=invitations[code.trim().toUpperCase()];
-      if(invitation)setInvite(invitation);
-      else setError("Enter a valid, unused staff invite code.");
-    }}>
-      <label>Invite code<input name="invite" value={code} onChange={event=>{setCode(event.target.value);setError("");}}
-        autoCapitalize="characters" spellCheck={false} required/></label>
-      {error && <p className="staff-invite-error" role="alert">{error}</p>}
-      <button className="staff-invite-primary" type="submit">Continue</button>
-      <button className="access-role-switch return-link" type="button" onClick={onBack}>Back to sign-in</button>
-    </form>
-  </section>;
+function StaffInviteSetup({ invitations, onAccept, onBack }) {
+  const [code, setCode] = React.useState("");
+  const [invite, setInvite] = React.useState(null);
+  const [error, setError] = React.useState("");
+  const [busy, setBusy] = React.useState(false);
+  const checking = React.useRef(false);
+
+  async function checkCode(event) {
+    event.preventDefault();
+
+    if (checking.current) return;
+
+    checking.current = true;
+    setBusy(true);
+    setError("");
+
+    const enteredCode = code.trim();
+
+    try {
+      const previewInvite =
+        invitations[enteredCode.toUpperCase()];
+
+      if (previewInvite) {
+        setInvite(previewInvite);
+        return;
+      }
+
+      const response = await fetch(
+        "/api/staff/invitations/accept",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: "inspect",
+            code: enteredCode,
+          }),
+        }
+      );
+
+      const data = await response.json();
+
+      if (!response.ok || !data.email || !data.role) {
+        throw new Error(
+          data.error || "Enter a valid, unused staff invite code."
+        );
+      }
+
+      setInvite(data);
+    } catch (error) {
+      setError(
+        error.message || "Could not check the invitation."
+      );
+    } finally {
+      checking.current = false;
+      setBusy(false);
+    }
+  }
+
+  if (invite) {
+    return (
+      <SignupForm
+        className="staff-setup"
+        invite={invite}
+        onBack={onBack}
+        onCreate={(fields, recovery) =>
+          onAccept(code.trim().toUpperCase(), fields, recovery)
+        }
+      />
+    );
+  }
+
+  return (
+    <section className="staff-setup">
+      <p className="staff-setup-label">STAFF ACCESS</p>
+      <h1>Accept a staff invite</h1>
+      <p>Enter the code shared by your Superadmin.</p>
+
+      <form onSubmit={checkCode} aria-busy={busy}>
+        <label>
+          Invite code
+          <input
+            name="invite"
+            value={code}
+            disabled={busy}
+            onChange={event => {
+              setCode(event.target.value);
+              setError("");
+            }}
+            autoCapitalize="none"
+            autoComplete="off"
+            spellCheck={false}
+            required
+          />
+        </label>
+
+        {error && (
+          <p className="staff-invite-error" role="alert">
+            {error}
+          </p>
+        )}
+
+        <button
+          className="staff-invite-primary"
+          type="submit"
+          disabled={busy}
+        >
+          {busy ? "Checking..." : "Continue"}
+        </button>
+
+        <button
+          className="access-role-switch return-link"
+          type="button"
+          disabled={busy}
+          onClick={onBack}
+        >
+          Back to sign-in
+        </button>
+      </form>
+    </section>
+  );
 }
 function useWorkspaceState(demo,initial,initialDemo=initial) {
   const [regular,setRegular]=React.useState(initial);
@@ -369,6 +466,90 @@ function Shell() {
   const [studentMuted,setStudentMuted]=useWorkspaceState(demo,{});
   const [classToArchive,setClassToArchive]=React.useState(null);
   const dialog=React.useRef();
+  const visibilitySending = React.useRef(false);
+
+async function sendPendingVisibilityEvents(student) {
+  if (!student || visibilitySending.current) return;
+
+  visibilitySending.current = true;
+  const key = "paez-visibility-v1-" + student;
+
+  try {
+    while (true) {
+      const queue = JSON.parse(localStorage.getItem(key) || "[]");
+
+      if (!Array.isArray(queue)) {
+        throw new Error("The visibility event queue is invalid.");
+      }
+
+      // Leave rejected events in the queue, but continue with other events.
+      const event = queue.find(item => !item.delivery_error);
+
+      if (!event) break;
+
+      const response = await fetch("/api/assessments/visibility", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(event),
+        keepalive: true,
+      });
+
+      const current = JSON.parse(localStorage.getItem(key) || "[]");
+
+      if (!Array.isArray(current)) {
+        throw new Error("The visibility event queue is invalid.");
+      }
+
+      if (response.ok) {
+        const remaining = current.filter(
+          item => item.event_id !== event.event_id
+        );
+
+        if (remaining.length) {
+          localStorage.setItem(key, JSON.stringify(remaining));
+        } else {
+          localStorage.removeItem(key);
+        }
+
+        continue;
+      }
+
+      // These responses need attention rather than repeated automatic retries.
+      if ([400, 403, 404, 405, 422].includes(response.status)) {
+        const updated = current.map(item =>
+          item.event_id === event.event_id
+            ? { ...item, delivery_error: response.status }
+            : item
+        );
+
+        localStorage.setItem(key, JSON.stringify(updated));
+        setNotice("A monitoring event could not be delivered. Tell your teacher.");
+        continue;
+      }
+
+      // Keep temporary failures, including expired sessions, for a later retry.
+      throw new Error(
+        "The hub did not accept a visibility event: " + response.status
+      );
+    }
+  } catch (error) {
+    console.error("Visibility events are waiting to be sent:", error);
+  } finally {
+    visibilitySending.current = false;
+  }
+}
+
+React.useEffect(() => {
+  if (demo || role !== "Student" || !actor) return;
+
+  sendPendingVisibilityEvents(actor);
+
+  const timer = setInterval(() => {
+    sendPendingVisibilityEvents(actor);
+  }, 10000);
+
+  return () => clearInterval(timer);
+}, [actor, role, demo]);
 
   React.useEffect(()=>{
     document.title = "PAEZ Hub · " + (staffSession || (page===STAFF_SETUP ? "Staff" : page===START ? role : "Student")) + " Portal";
@@ -382,6 +563,8 @@ function Shell() {
     setSyncHistory(history=>[...history.slice(-7),sample]);
   },[demo,sync.pending,sync.lastSyncedAt]);
   React.useEffect(()=>{
+    if (!demo) return;
+
     const expiring=catalog.map((entry,index)=>({entry,index,status:classLifecycle(entry,clock)}));
     const autoArchived=expiring.filter(({entry,status})=>status==="Archived" && !entry[5].archivedAt);
     const purging=expiring.filter(({entry,status})=>status==="Purged" && !entry[5].purged);
@@ -466,19 +649,510 @@ function Shell() {
     setStaffSession(role);
     window.scrollTo(0,0);
   }
+  React.useEffect(() => {
+    let active = true;
 
-  async function signIn(username,password) {
-    const email=username.trim().toLowerCase();
-    const account = staffAccounts[email];
-    if(!acceptsAccountEmail(role,email,account))return emailDomainMessage(role);
-    if (account && (account.suspended || account.deletedAt || account.purged)) return "This account is unavailable.";
-    if (!account || account.role!==role || await staffPasswordDigest(password, account.salt)!==account.passwordDigest) {
-      return "The email or password doesn’t match an account for this portal.";
+    async function restoreSession() {
+      try {
+        const response = await fetch("/api/auth/session", {
+          cache: "no-store",
+        });
+
+        if (!response.ok) return;
+
+        const data = await response.json();
+        const user = data.user;
+
+        if (!active || !data.signed_in || !user) return;
+
+        const profile = {
+          first: user.first_name || "",
+          middle: user.middle_name || "",
+          last: user.last_name || "",
+          suffix: user.name_suffix || "",
+          sex: user.sex || "",
+          birthdate: user.birthdate || "",
+        };
+
+        const name = [profile.first, profile.last]
+          .filter(Boolean)
+          .join(" ") || user.role;
+
+        setRegisteredAccounts(accounts => ({
+          ...accounts,
+          [user.email]: {
+            role: user.role,
+            name,
+            profile,
+            user_uuid: user.id,
+academic: user.academic || null,
+          },
+        }));
+
+        setActor(user.email);
+        setRole(user.role);
+
+        if (user.role === "Student") {
+          setPage(HOME);
+        } else {
+          setStaffSession(user.role);
+        }
+      } catch {
+        // Keep the login screen available if the backend cannot be reached.
+      }
     }
-    log("Signed in",account.name,account.role,account.name);
-    setActor(email);
-    if(role==="Student")return navigate(HOME);
-    openStaffWorkspace();
+
+    restoreSession();
+
+    return () => {
+      active = false;
+    };
+  }, []);
+    React.useEffect(() => {
+    if (demo || staffSession !== "Admin" || !actor) return;
+
+    let active = true;
+
+    async function loadTeacherClasses() {
+      try {
+        const response = await fetch("/api/classes/list", {
+          cache: "no-store",
+        });
+
+        if (!response.ok) {
+          throw new Error("Could not load classes.");
+        }
+
+        const data = await response.json();
+
+        if (!active || !Array.isArray(data.classes)) return;
+
+        const entries = data.classes.map(item => {
+          const initials = item.subject
+            .split(/\s+/)
+            .slice(0, 4)
+            .map(word => word[0])
+            .join("")
+            .toUpperCase()
+            .replace(/[^A-Z0-9]/g, "") || "CLASS";
+
+          return [
+            initials,
+            item.subject,
+            item.section,
+            item.class_code,
+            Number(item.enrolled_count),
+            {
+              id: item.id,
+              grade: item.grade,
+              strand: item.strand,
+              description: item.description,
+              schedule: item.schedule,
+              faculty: actor,
+              facultyKey: actor,
+              archivedAt: item.archived_at ? Date.parse(item.archived_at.replace(" ", "T")) : null,
+              createdAt: Date.now(),
+            },
+          ];
+        });
+
+        setCatalog(entries);
+        try {
+  const moduleResponse = await fetch("/api/modules/list", {
+    cache: "no-store",
+  });
+
+  const moduleData = await moduleResponse.json();
+
+  if (!moduleResponse.ok || !Array.isArray(moduleData.modules)) {
+    throw new Error("Could not load modules.");
+  }
+
+  const savedMaterials = moduleData.modules
+    .map(module => {
+      const subject = entries.findIndex(
+        entry => entry[5]?.id === module.class_id
+      );
+
+      if (subject === -1) return null;
+
+      return {
+        id: module.id,
+        title: module.title,
+        description: module.description,
+        subject,
+        visible: Boolean(Number(module.visible)),
+        postedAt: Date.parse(module.created_at.replace(" ", "T")),
+        files: module.files.map(file => ({
+  id: file.id,
+  name: file.original_name,
+})),
+        file: null,
+      };
+    })
+    .filter(Boolean);
+
+  if (active) setMaterials(savedMaterials);
+} catch (error) {
+  if (active) setNotice("Could not load saved modules.");
+}
+try {
+  const assessmentResponse = await fetch("/api/assessments/list", {
+    cache: "no-store",
+  });
+
+  const assessmentData = await assessmentResponse.json();
+
+  if (!assessmentResponse.ok || !Array.isArray(assessmentData.assessments)) {
+    throw new Error("Could not load assessments.");
+  }
+
+  const savedDrafts = assessmentData.assessments
+    .map(item => {
+      const targets = item.class_ids
+        .map(classId => entries.findIndex(entry => entry[5]?.id === classId))
+        .filter(index => index !== -1);
+
+      if (!targets.length) return null;
+
+      const inputDate = value =>
+        value ? value.replace(" ", "T").slice(0, 16) : "";
+
+      return {
+        id: item.id,
+        title: item.title,
+        type: item.assessment_type,
+        instructions: item.instructions,
+        state: item.status,
+        subject: targets[0],
+        targets,
+        start: inputDate(item.start_at),
+        end: inputDate(item.end_at),
+        closedAt: item.closed_at
+  ? Date.parse(item.closed_at.replace(" ", "T") + "+08:00")
+  : null,
+        asynchronous: Boolean(Number(item.is_asynchronous)),
+        minutes: String(item.time_limit_minutes ?? ""),
+        shuffleQuestions: Boolean(Number(item.shuffle_questions)),
+        shuffleChoices: Boolean(Number(item.shuffle_choices)),
+        autoLockEnabled: Boolean(Number(item.auto_lock_enabled ?? 1)),
+        scoring: item.scoring,
+        uniformPoints: String(item.uniform_points),
+        scoreRelease: item.score_release,
+        releaseAt: inputDate(item.release_at),
+        releasedAt: item.released_at
+  ? Date.parse(item.released_at.replace(" ", "T") + "+08:00")
+  : null,
+        questions: item.questions.map(question => ({
+          id: question.id,
+          kind: question.question_type,
+          prompt: question.question_text,
+          choices: question.choices,
+          answer: question.correct_answer,
+          points: String(question.points),
+        })),
+      };
+    })
+    .filter(Boolean)
+.flatMap(item =>
+  item.state === "Published"
+    ? item.targets.map(subject => ({ ...item, subject }))
+    : [item]
+);
+
+  if (active) setAssessments(savedDrafts);
+} catch (error) {
+  if (active) setNotice("Could not load saved assessments.");
+}
+      } catch {
+        if (active) {
+          setNotice("Could not load saved classes. Check the server connection.");
+        }
+      }
+    }
+
+    loadTeacherClasses();
+
+    return () => {
+      active = false;
+    };
+  }, [staffSession, actor, demo]);
+    React.useEffect(() => {
+    if (demo || staffSession || !actor || role !== "Student") return;
+
+    let active = true;
+
+    async function loadStudentClasses() {
+      try {
+        const response = await fetch("/api/classes/student", {
+          cache: "no-store",
+        });
+
+        if (!response.ok) {
+          throw new Error("Could not load classes.");
+        }
+
+        const data = await response.json();
+
+        if (!active || !Array.isArray(data.classes)) return;
+
+        const entries = data.classes.map(item => {
+          const initials = item.subject
+            .split(/\s+/)
+            .slice(0, 4)
+            .map(word => word[0])
+            .join("")
+            .toUpperCase()
+            .replace(/[^A-Z0-9]/g, "") || "CLASS";
+
+          const faculty = [item.teacher_first, item.teacher_last]
+            .filter(Boolean)
+            .join(" ") || "Teacher";
+
+          return [
+            initials,
+            item.subject,
+            item.section,
+            item.class_code,
+            0,
+            {
+              id: item.id,
+              grade: item.grade,
+              strand: item.strand,
+              description: item.description,
+              schedule: item.schedule,
+              faculty,
+              createdAt: Date.now(),
+            },
+          ];
+        });
+
+        setCatalog(entries);
+
+        setMemberships(previous => ({
+          ...previous,
+          [actor]: entries.map((_, index) => index),
+        }));
+        try {
+  const moduleResponse = await fetch("/api/modules/list", {
+    cache: "no-store",
+  });
+
+  const moduleData = await moduleResponse.json();
+
+  if (!moduleResponse.ok || !Array.isArray(moduleData.modules)) {
+    throw new Error("Could not load modules.");
+  }
+
+  const savedMaterials = moduleData.modules
+    .map(module => {
+      const subject = entries.findIndex(
+        entry => entry[5]?.id === module.class_id
+      );
+
+      if (subject === -1) return null;
+
+      return {
+        id: module.id,
+        title: module.title,
+        description: module.description,
+        subject,
+        visible: Boolean(Number(module.visible)),
+        postedAt: Date.parse(module.created_at.replace(" ", "T")),
+        files: module.files.map(file => ({
+          id: file.id,
+          name: file.original_name,
+        })),
+        file: null,
+      };
+    })
+    .filter(Boolean);
+
+  if (active) setMaterials(savedMaterials);
+} catch (error) {
+  if (active) setNotice("Could not load saved modules.");
+}
+try {
+  const response = await fetch("/api/assessments/student", {
+    cache: "no-store",
+  });
+
+  const data = await response.json();
+
+  if (!response.ok || !Array.isArray(data.assessments)) {
+    throw new Error("Could not load assessments.");
+  }
+
+  const savedAssessments = data.assessments
+    .map(item => {
+      const subject = entries.findIndex(
+        entry => entry[5]?.id === item.class_id
+      );
+
+      if (subject === -1) return null;
+
+      const inputDate = value =>
+        value ? value.replace(" ", "T").slice(0, 16) : "";
+
+      return {
+        id: item.id,
+        classId: item.class_id,
+        title: item.title,
+        type: item.assessment_type,
+        instructions: item.instructions,
+        state: "Published",
+        subject,
+        start: inputDate(item.start_at),
+        end: inputDate(item.end_at),
+        closedAt: item.closed_at
+  ? Date.parse(item.closed_at.replace(" ", "T") + "+08:00")
+  : null,
+        asynchronous: Boolean(Number(item.is_asynchronous)),
+        autoLockEnabled: Boolean(Number(item.auto_lock_enabled ?? 1)),
+        minutes: String(item.time_limit_minutes ?? ""),
+        scoreRelease: item.score_release,
+        questionCount: Number(item.question_count),
+        questions: [],
+        serverAssessment: true,
+      };
+    })
+    .filter(Boolean);
+
+  if (active) setAssessments(savedAssessments);
+  try {
+  const assessmentIds = [...new Set(savedAssessments.map(item => item.id))];
+
+  const loadedResults = await Promise.all(
+    assessmentIds.map(async id => {
+      const response = await fetch(
+        "/api/assessments/result?assessment_id=" + encodeURIComponent(id),
+        { cache: "no-store" }
+      );
+
+      // A 404 means there is no submitted result for this assessment.
+      if (response.status === 404) return null;
+
+      const data = await response.json();
+
+      if (!response.ok || !data.result) {
+        throw new Error("Could not load a result.");
+      }
+
+      const result = data.result;
+
+      return [
+        id,
+        {
+          score: result.score,
+          total: result.total_points,
+          correctCount: result.correct_count,
+          scoreReleased: result.score_released,
+          submittedAt: Date.parse(
+            result.submitted_at.replace(" ", "T") + "+08:00"
+          ),
+        },
+      ];
+    })
+  );
+
+  if (active) {
+    setResults(previous => ({
+      ...previous,
+      [actor]: Object.fromEntries(loadedResults.filter(Boolean)),
+    }));
+  }
+} catch (error) {
+  if (active) setNotice("Could not load submitted assessment results.");
+}
+} catch (error) {
+  if (active) setNotice("Could not load assessments.");
+}
+      } catch {
+        if (active) {
+          setNotice("Could not load enrolled classes. Check the server connection.");
+        }
+      }
+    }
+
+    loadStudentClasses();
+
+    return () => {
+      active = false;
+    };
+  }, [actor, role, staffSession, demo]);
+  async function signIn(username, password) {
+    const email = username.trim().toLowerCase();
+
+    try {
+      const response = await fetch("/api/auth/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email, password }),
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        return data.error || "Sign-in is unavailable.";
+      }
+
+      // Only open the portal that matches the database account.
+      if (data.user.role !== role) {
+        await fetch("/api/auth/logout", { method: "POST" });
+        return "This account belongs to a different portal.";
+      }
+
+      const sessionResponse = await fetch("/api/auth/session", {
+        cache: "no-store",
+      });
+
+      if (!sessionResponse.ok) {
+        await fetch("/api/auth/logout", { method: "POST" });
+        return "Could not load your account. Please try again.";
+      }
+
+      const sessionData = await sessionResponse.json();
+      const user = sessionData.user;
+
+      if (!user) {
+        await fetch("/api/auth/logout", { method: "POST" });
+        return "Could not load your account. Please try again.";
+      }
+
+      const profile = {
+        first: user.first_name || "",
+        middle: user.middle_name || "",
+        last: user.last_name || "",
+        suffix: user.name_suffix || "",
+        sex: user.sex || "",
+        birthdate: user.birthdate || "",
+      };
+
+      const name = [profile.first, profile.last]
+        .filter(Boolean)
+        .join(" ") || user.role;
+
+      setRegisteredAccounts(accounts => ({
+        ...accounts,
+        [email]: {
+          role: user.role,
+          name,
+          profile,
+          user_uuid: user.id,
+          academic: user.academic || null,
+        },
+      }));
+
+      setActor(email);
+
+      if (data.user.role === "Student") {
+        navigate(HOME);
+      } else {
+        openStaffWorkspace();
+      }
+    } catch {
+      return "Cannot reach the login server. Check that both servers are running.";
+    }
   }
   function log(action,detail="",roleOverride,nameOverride) {
     const role=roleOverride || staffSession || "Student";
@@ -523,40 +1197,214 @@ function Shell() {
     return access;
   }
 
-  async function createStaffInvite(role,email) {
-    if (staffSession!=="Superadmin" || !["Admin","Superadmin"].includes(role)) return null;
-    if (!acceptsEmail(role,email) || Object.hasOwn(registeredAccounts,email)) return null;
+  async function createStaffInvite(role, email) {
+    if (
+      staffSession !== "Superadmin" ||
+      !["Admin", "Superadmin"].includes(role)
+    ) {
+      return null;
+    }
+
+    email = email.trim().toLowerCase();
+
+    if (!acceptsEmail(role, email)) {
+      return null;
+    }
+
+    if (!demo) {
+      const response = await fetch("/api/staff/invitations/create", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ role, email }),
+      });
+
+      const data = await response.json();
+
+      if (!response.ok || !data.code) {
+        throw new Error(data.error || "Could not create the invitation.");
+      }
+
+      return data.code;
+    }
+
+    if (Object.hasOwn(registeredAccounts, email)) {
+      return null;
+    }
+
     const code = await previewCode("invite");
-    setStaffInvitations(items=>({...items,[code]:{role,email}}));
+
+    setStaffInvitations(items => ({
+      ...items,
+      [code]: { role, email },
+    }));
+
     return code;
   }
 
-  async function acceptStaffInvite(code,fields,recovery) {
+  async function acceptStaffInvite(code, fields, recovery) {
+    if (!demo) {
+      try {
+        const response = await fetch("/api/staff/invitations/accept", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: "accept",
+            code: code.trim(),
+            fields,
+            recovery,
+          }),
+        });
+
+        const data = await response.json();
+
+        if (!response.ok) {
+          return data.error || "Could not create the staff account.";
+        }
+
+        setRole(data.role);
+        navigate(START);
+        setNotice(
+          "Staff account created. Sign in with your email and password."
+        );
+
+        return "";
+      } catch {
+        return "Could not reach the Hub. Please try again.";
+      }
+    }
+
     const invite = staffInvitations[code];
-    if (!invite || Object.hasOwn(staffAccounts,invite.email)) return "This invite is no longer available.";
+
+    if (!invite || Object.hasOwn(staffAccounts, invite.email)) {
+      return "This invite is no longer available.";
+    }
+
     const salt = crypto.randomUUID();
-    const passwordDigest = await staffPasswordDigest(fields.password,salt);
-    const name=profileName(fields);
-    const recoveryHashes=await Promise.all(recovery.map(async ({question,answer})=>({question,digest:await staffPasswordDigest(normalizeRecovery(answer),salt)})));
-    setStaffAccounts(accounts=>({...accounts,[invite.email]:{role:invite.role,name,profile:accountProfile(fields),user_uuid:crypto.randomUUID(),salt,passwordDigest,recovery:recoveryHashes}}));
-    setStaffInvitations(items=>Object.fromEntries(Object.entries(items).filter(([,item])=>item.email!==invite.email)));
-    log("Created staff account",name,invite.role,name);
+    const passwordDigest = await staffPasswordDigest(
+      fields.password,
+      salt
+    );
+    const name = profileName(fields);
+
+    const recoveryHashes = await Promise.all(
+      recovery.map(async ({ question, answer }) => ({
+        question,
+        digest: await staffPasswordDigest(
+          normalizeRecovery(answer),
+          salt
+        ),
+      }))
+    );
+
+    setStaffAccounts(accounts => ({
+      ...accounts,
+      [invite.email]: {
+        role: invite.role,
+        name,
+        profile: accountProfile(fields),
+        user_uuid: crypto.randomUUID(),
+        salt,
+        passwordDigest,
+        recovery: recoveryHashes,
+      },
+    }));
+
+    setStaffInvitations(items =>
+      Object.fromEntries(
+        Object.entries(items).filter(
+          ([, item]) => item.email !== invite.email
+        )
+      )
+    );
+
+    log("Created staff account", name, invite.role, name);
     setRole(invite.role);
     navigate(START);
-    setNotice("Staff account created. Sign in with your email and password.");
+    setNotice(
+      "Staff account created. Sign in with your email and password."
+    );
+
+    return "";
   }
 
   function action(id){
     if(id==="264:872"){requestSignOut();return;}
     if(id==="264:78"){setModal("account-recovery");return;}
     if(id==="264:813"){setUtility("Email Verification");return;}
-    if(id==="264:432" || id==="264:1982"){
-      const code=document.querySelector('[aria-label="Class code"]')?.value.trim();
-      if(!code){setNotice("Enter a class code first.");return;}
-      const access=joinWithCode(code);
-      if(!access){setNotice("Enter a valid class code or active session PIN.");return;}
-      setNotice("Joined "+classTitle(catalog[access.subject])+".");
-      viewClass(access.subject);
+    if (id === "264:432" || id === "264:1982") {
+      if (!demo) {
+        const academic = staffAccounts[actor]?.academic;
+
+        const complete = academic &&
+          ["grade", "strand", "section"].every(field =>
+            typeof academic[field] === "string" &&
+            academic[field].trim() !== ""
+          );
+
+        if (!complete) {
+          setModal(null);
+          setUtility("Academic Details");
+          setNotice(
+            "Save your grade, strand, and section before joining a class."
+          );
+          return;
+        }
+      }
+
+      const code = document.querySelector(
+        '[aria-label="Class code"]'
+      )?.value.trim();
+
+      if (!code) {
+        setNotice("Enter a class code first.");
+        return;
+      }
+
+      if (demo) {
+        const access = joinWithCode(code);
+
+        if (!access) {
+          setNotice("Enter a valid demo class code.");
+          return;
+        }
+
+        setNotice(
+          "Joined " + classTitle(catalog[access.subject]) + "."
+        );
+        viewClass(access.subject);
+        return;
+      }
+
+      (async () => {
+        try {
+          const response = await fetch("/api/classes/join", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ code }),
+          });
+
+          const data = await response.json();
+
+          if (!response.ok) {
+            if (data.code === "ACADEMIC_DETAILS_REQUIRED") {
+              setModal(null);
+              setUtility("Academic Details");
+            }
+
+            setNotice(
+              data.error || "Could not join the class."
+            );
+            return;
+          }
+
+          window.location.reload();
+        } catch {
+          setNotice(
+            "Could not reach the server. Please try again."
+          );
+        }
+      })();
+
       return;
     }
     const [type,nav,target]=routeMap[id]||[];
@@ -573,42 +1421,247 @@ function Shell() {
   const isAccountAccess = [START, SIGNUP, ACCOUNT_CREATED, STAFF_SETUP].includes(page);
   const isWorkspace = Object.hasOwn(portalSections, page);
   const layout = isAccountAccess ? "portal-access" : isWorkspace ? "portal-workspace" : "";
-  async function completeSignup(fields,recovery) {
-    const email=fields.email.trim().toLowerCase();
-    if(Object.hasOwn(staffAccounts,email))return "This email is already registered.";
-    const salt=crypto.randomUUID();
-    const passwordDigest=await staffPasswordDigest(fields.password,salt);
-    const recoveryHashes=await Promise.all(recovery.map(async ({question,answer})=>({question,digest:await staffPasswordDigest(normalizeRecovery(answer),salt)})));
-    const name=profileName(fields);
-    setStaffAccounts(items=>({...items,[email]:{name,profile:accountProfile(fields),role:"Student",createdAt:Date.now(),user_uuid:crypto.randomUUID(),salt,passwordDigest,recovery:recoveryHashes}}));
-    log("Created student account",name,"Student",name);
-    setSignupDetails({name,username:email});
-    navigate(ACCOUNT_CREATED);
+  async function completeSignup(fields, recovery) {
+    try {
+      const response = await fetch("/api/auth/register", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ fields, recovery }),
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        return data.error || "Account creation failed.";
+      }
+
+      setSignupDetails({
+        name: profileName(fields),
+        username: fields.email.trim().toLowerCase(),
+      });
+
+      navigate(ACCOUNT_CREATED);
+      return "";
+    } catch {
+      return "Cannot reach the registration server. Check that both servers are running.";
+    }
   }
-  function submitIssue(data) {
-    const role=staffSession || "Student";
-    const reporter=staffAccounts[actor];
-    setReports(items=>[{...data,id:crypto.randomUUID(),number:items.length+1,reporter:reporter?.name || role,reporterKey:actor,
-      role,section:catalog[studentClasses[0]]?.[2],environment:"Local preview",time:Date.now(),status:"Open",notes:""},...items]);
-    log("Submitted issue report",data.kind);
-    setUtility(null);
-    setNotice("Report sent to Superadmin.");
+async function submitIssue(data) {
+  if (demo) {
+    const role = staffSession || "Student";
+    const reporter = staffAccounts[actor];
+
+    setReports(items => [{
+      ...data,
+      id: visibilityUuid(),
+      number: items.length + 1,
+      reporter: reporter?.name || role,
+      reporterKey: actor,
+      role,
+      section: catalog[studentClasses[0]]?.[2],
+      environment: "Local preview",
+      time: Date.now(),
+      status: "Open",
+      notes: "",
+    }, ...items]);
+  } else {
+    const response = await fetch("/api/support/reports", {
+      method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({
+        action: "create",
+        kind: data.kind,
+        summary: data.summary,
+        description: data.description,
+        rating: data.rating,
+        device: data.device,
+      }),
+    });
+
+    const result = await response.json();
+
+    if (!response.ok || !result.report?.id) {
+      throw new Error(result.error || "Could not submit your report.");
+    }
+
+    const report = normalizeSupportReport(result.report);
+
+    setReports(items => [
+      report,
+      ...items.filter(item => item.id !== report.id),
+    ]);
   }
-  function requestExemption(data) {
-    if(!exemptionOptions.some(item=>item.id===data.assessmentId && item.subject===data.subject))
-      return "This assessment is unavailable for exemption requests.";
-    if(exemptionRequests.some(item=>item.studentKey===studentKey && item.assessmentId===data.assessmentId && !item.approvedAt))
-      return "A request for this assessment is already pending.";
-    setExemptionRequests(items=>[{...data,id:crypto.randomUUID(),studentKey,
-      studentName:studentAccount?.name || "Student",time:Date.now()},...items]);
-    log("Requested exemption token",classTitle(catalog[data.subject]));
-    setModal("264:1603");
+
+  log("Submitted issue report", data.kind);
+  setUtility(null);
+  setNotice("Report sent to Super Admin.");
+}
+
+const [supportState, setSupportState] = React.useState({
+  loading: false,
+  error: "",
+});
+
+React.useEffect(() => {
+  if (demo || staffSession !== "Superadmin" || !actor) {
+    setSupportState({loading: false, error: ""});
+    return;
   }
-  async function verifyActor(password) {
-    const account=staffAccounts[actor];
-    return Boolean(account && await staffPasswordDigest(password,account.salt)===account.passwordDigest);
+
+  let active = true;
+  let loading = false;
+  const controller = new AbortController();
+
+  async function loadSupportReports() {
+    if (loading) return;
+    loading = true;
+
+    if (active) setSupportState({loading: true, error: ""});
+
+    try {
+      const response = await fetch("/api/support/reports", {
+        cache: "no-store",
+        signal: controller.signal,
+      });
+
+      const data = await response.json();
+
+      if (!response.ok || !Array.isArray(data.reports)) {
+        throw new Error(data.error || "Could not load support reports.");
+      }
+
+      if (!active) return;
+
+      setReports(data.reports.map(normalizeSupportReport));
+      setSupportState({loading: false, error: ""});
+    } catch (error) {
+      if (active && error.name !== "AbortError") {
+        setSupportState({
+          loading: false,
+          error: error.message || "Could not load support reports.",
+        });
+      }
+    } finally {
+      loading = false;
+    }
   }
+
+  loadSupportReports();
+  const timer = setInterval(loadSupportReports, 10000);
+
+  return () => {
+    active = false;
+    controller.abort();
+    clearInterval(timer);
+  };
+}, [demo, staffSession, actor]);
+async function requestExemption(data) {
+  if (!exemptionOptions.some(item =>
+    item.id === data.assessmentId && item.subject === data.subject
+  )) {
+    return "This assessment is unavailable for exemption requests.";
+  }
+
+  if (exemptionRequests.some(item =>
+    item.studentKey === studentKey &&
+    item.assessmentId === data.assessmentId &&
+    !item.approvedAt
+  )) {
+    return "A request for this assessment already exists.";
+  }
+
+  let requestId = visibilityUuid();
+  let requestedAt = Date.now();
+
+  if (!demo) {
+    const classId = catalog[data.subject]?.[5]?.id;
+
+    if (!classId) {
+      throw new Error("The selected class is unavailable.");
+    }
+
+    const body = new FormData();
+    body.append("assessment_id", data.assessmentId);
+    body.append("class_id", classId);
+    body.append("reason", data.reason);
+
+    if (data.file) {
+      body.append("supporting_file", data.file);
+    }
+
+    const response = await fetch("/api/assessments/request-exemption", {
+      method: "POST",
+      body,
+    });
+
+    const result = await response.json();
+
+    if (!response.ok || !result.id) {
+      throw new Error(result.error || "Could not submit the request.");
+    }
+
+    requestId = result.id;
+    requestedAt = Date.parse(
+      result.requested_at.replace(" ", "T") + "+08:00"
+    );
+  }
+
+  setExemptionRequests(items => [{
+    ...data,
+    id: requestId,
+    studentKey,
+    studentName: studentAccount?.name || "Student",
+    time: requestedAt,
+    status: "Pending",
+  }, ...items]);
+
+  log("Requested exemption token", classTitle(catalog[data.subject]));
+  setModal("264:1603");
+}
+async function verifyActor(password) {
+  if (demo) {
+    const account = staffAccounts[actor];
+
+    return Boolean(
+      account &&
+      await staffPasswordDigest(password, account.salt) ===
+        account.passwordDigest
+    );
+  }
+
+  const response = await fetch("/api/account/security-questions", {
+    method: "POST",
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({
+      action: "load",
+      current_password: password,
+    }),
+  });
+
+  const data = await response.json();
+
+  if (!response.ok || !Array.isArray(data.questions)) {
+    throw new Error(data.error || "Could not verify your password.");
+  }
+
+  return data;
+}
   function finishAssessment(result) {
+    if (attempt?.serverAssessment) {
+  try {
+    sessionStorage.setItem("paez-assessment-result", JSON.stringify({
+      assessmentId: attempt.id,
+      student: actor,
+    }));
+  } catch (error) {
+    console.error("Could not remember the result screen.", error);
+  }
+}
+    try {
+  sessionStorage.removeItem("paez-active-assessment");
+} catch (error) {
+  console.error("Could not clear the active assessment.", error);
+}
     setResults(items=>({...items,[studentKey]:{...items[studentKey],[attempt.id]:result}}));
     clearAttempt(result.submittedAt,result.expired ? "Time expired" : "Assessment submitted");
     log("Submitted assessment",attempt.title);
@@ -622,10 +1675,63 @@ function Shell() {
       return next===events ? items : {...items,[student]:{...items[student],[id]:next}};
     });
   }
-  function recordTabVisibility(hidden,time,outcome="Visible again") {
-    const eventId=hidden ? crypto.randomUUID() : null;
-    updateTabActivity(studentKey,attempt.id,events=>updateTabIntervals(events,hidden,time,outcome,eventId));
+  function visibilityUuid() {
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+
+  const hex = Array.from(bytes, byte =>
+    byte.toString(16).padStart(2, "0")
+  ).join("");
+
+  return [
+    hex.slice(0, 8),
+    hex.slice(8, 12),
+    hex.slice(12, 16),
+    hex.slice(16, 20),
+    hex.slice(20),
+  ].join("-");
+}
+function recordTabVisibility(hidden,time,outcome="Visible again",lockVersion=0) {
+  const eventId = hidden ? visibilityUuid() : null;
+
+  updateTabActivity(
+    studentKey,
+    attempt.id,
+    events => updateTabIntervals(events, hidden, time, outcome, eventId)
+  );
+
+  if (
+  outcome === "Visible again" &&
+  attempt.serverAssessment &&
+  attempt.attemptId
+) {
+    const visibilityEvent = {
+      event_id: visibilityUuid(),
+      attempt_id: attempt.attemptId,
+      event_type: hidden ? "hidden" : "visible",
+      occurred_ms: time,
+      lock_version: lockVersion,
+    };
+
+try {
+  const key = "paez-visibility-v1-" + actor;
+  const queue = JSON.parse(localStorage.getItem(key) || "[]");
+
+  if (!Array.isArray(queue)) {
+    throw new Error("The visibility event queue is invalid.");
   }
+
+  queue.push(visibilityEvent);
+  localStorage.setItem(key, JSON.stringify(queue));
+
+  sendPendingVisibilityEvents(actor);
+} catch (error) {
+  console.error("Could not save the visibility event on this device:", error);
+  setNotice("Could not save a monitoring event. Tell your teacher.");
+}
+  }
+}
   function reviewTabEvent(assessment,student,eventId) {
     const details=catalog[assessment.subject]?.[5];
     if(staffSession!=="Admin" || !isClassFaculty(details,actor,staffAccounts[actor]?.name,demo))return;
@@ -641,11 +1747,119 @@ function Shell() {
     setAttempt(null);
   }
   function openAssessment(item,token="") {
+    if (item.serverAssessment) {
+  try {
+    if (submissions[item.id]) {
+      sessionStorage.setItem("paez-assessment-result", JSON.stringify({
+        assessmentId: item.id,
+        student: actor,
+      }));
+    } else {
+      sessionStorage.removeItem("paez-assessment-result");
+    }
+  } catch (error) {
+    console.error("Could not remember the assessment screen.", error);
+  }
+}
     setAssessmentAccess({id:item.id,token});
     setUtility("assessment-access");
     window.scrollTo(0,0);
   }
   function startAssessment(item,code,kind) {
+  if (item.serverAssessment) {
+  return (async () => {
+if (!["pin", "resume", "makeup"].includes(kind)) {
+  throw new Error("Choose a valid assessment access method.");
+}
+
+    const response = await fetch("/api/assessments/start", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+body: JSON.stringify({
+  assessment_id: item.id,
+  class_id: item.classId,
+  ...(kind === "makeup"
+    ? {exemption_token: String(code || "").trim()}
+    : kind === "resume"
+      ? {resume: true}
+      : {pin: String(code || "").trim()}),
+}),
+    });
+
+    const data = await response.json();
+
+    if (!response.ok) {
+      throw new Error(data.error || "Could not start the assessment.");
+    }
+
+    if (!data.attempt || !Array.isArray(data.questions) || !data.questions.length) {
+      throw new Error("The server returned an incomplete assessment.");
+    }
+
+    const deadline = Date.parse(
+      data.attempt.deadline_at.replace(" ", "T") + "+08:00"
+    );
+
+    const questions = data.questions.map(question => ({
+      id: question.id,
+      kind: question.question_type,
+      prompt: question.question_text,
+      choices: question.choices,
+      optionOrder: question.option_order,
+      points: Number(question.points),
+    }));
+
+    const responses = Object.fromEntries(
+      (data.answers || []).map(answer => [
+        answer.question_id,
+        answer.response,
+      ])
+    );
+
+    setAttempt({
+      ...item, scoring: "custom",
+     attemptId: data.attempt.id,
+visibilityHiddenCount: Number(data.attempt.visibility_hidden_count ?? 0),
+visibilityLockVersion: Number(data.attempt.visibility_lock_version ?? 0),
+visibilityLockedAt: data.attempt.visibility_locked_at,
+questions,
+      closing: deadline,
+      draft: { deadline, responses, flags: {}, index: 0 },
+    });
+    try {
+  const saved = JSON.parse(
+    sessionStorage.getItem("paez-active-assessment") || "null"
+  );
+
+  sessionStorage.setItem("paez-active-assessment", JSON.stringify({
+    assessmentId: item.id,
+    classId: item.classId,
+    student: actor,
+    attemptId: data.attempt.id,
+    questionIndex: saved?.attemptId === data.attempt.id
+      ? saved.questionIndex
+      : 0,
+      questionIndex: saved?.attemptId === data.attempt.id
+  ? saved.questionIndex
+  : 0,
+review: saved?.attemptId === data.attempt.id
+  ? saved.review === true
+  : false,
+  flags: saved?.attemptId === data.attempt.id
+  ? saved.flags
+  : {},
+  details: saved?.attemptId === data.attempt.id
+  ? saved.details === true
+  : false,
+  }));
+} catch (error) {
+  console.error("Could not remember the active assessment.", error);
+}
+    setUtility("assessment");
+    window.scrollTo(0, 0);
+    return true;
+    })();
+}
     const now=Date.now();
     if(item.state!=="Published" || !studentClasses.includes(item.subject) ||
       classLifecycle(catalog[item.subject])!=="Active" || results[studentKey]?.[item.id])return false;
@@ -686,11 +1900,255 @@ function Shell() {
     log("Unlocked assessment attempt",item.title);
     return true;
   }
-  function updateAccount(changes,action) {
-    setStaffAccounts(items=>({...items,[actor]:{...items[actor],...changes,is_synced:0}}));
-    log(action);
+async function updateAccount(changes, action) {
+  let savedChanges = {...changes};
+
+if ("recoveryAnswers" in changes) {
+  if (!Array.isArray(changes.recoveryAnswers) ||
+      changes.recoveryAnswers.length !== 3) {
+    throw new Error("Choose three security questions.");
   }
+
+  if (demo) {
+    if (!await verifyActor(changes.currentPassword)) {
+      throw new Error("Your current password is incorrect.");
+    }
+
+    const existing = staffAccounts[actor]?.recovery || [];
+
+    const recovery = await Promise.all(
+      changes.recoveryAnswers.map(async item => {
+        const answer = normalizeRecovery(item.answer);
+        const retained = existing.find(
+          saved => saved.question === item.question
+        );
+
+        if (!answer) {
+          if (!retained) {
+            throw new Error("Enter an answer for each new question.");
+          }
+
+          return retained;
+        }
+
+        if (!recoveryPattern.test(answer)) {
+          throw new Error("Use letters and spaces for each answer.");
+        }
+
+        return {
+          question: item.question,
+          digest: await staffPasswordDigest(
+            answer,
+            staffAccounts[actor].salt
+          ),
+        };
+      })
+    );
+
+    savedChanges = {recovery};
+  } else {
+    const response = await fetch("/api/account/security-questions", {
+      method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({
+        action: "save",
+        current_password: changes.currentPassword,
+        questions: changes.recoveryAnswers,
+      }),
+    });
+
+    const data = await response.json();
+
+    if (!response.ok || !Array.isArray(data.questions)) {
+      throw new Error(
+        data.error || "Could not save your security questions."
+      );
+    }
+
+    savedChanges = {
+      recovery: data.questions.map(question => ({question})),
+    };
+  }
+} else if ("newPassword" in changes) {
+    if (typeof changes.currentPassword !== "string" ||
+        typeof changes.newPassword !== "string") {
+      throw new Error("Enter your current and new passwords.");
+    }
+
+    if (demo) {
+      if (!await verifyActor(changes.currentPassword)) {
+        throw new Error("Your current password is incorrect.");
+      }
+
+      savedChanges = {
+        passwordDigest: await staffPasswordDigest(
+          changes.newPassword,
+          staffAccounts[actor].salt
+        ),
+      };
+    } else {
+      const response = await fetch("/api/account/change-password", {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({
+          current_password: changes.currentPassword,
+          new_password: changes.newPassword,
+        }),
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.error || "Could not change your password.");
+      }
+
+      log(action);
+      return;
+    }
+} else if (!demo && changes.academic) {
+    sectionStatusRevision.current += 1;
+  const response = await fetch("/api/account/academic", {
+    method: "POST",
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({
+      academic: changes.academic,
+    }),
+  });
+
+  const data = await response.json();
+
+  if (!response.ok || !data.academic) {
+    throw new Error(
+      data.error || "Could not save your academic details."
+    );
+  }
+
+  sectionStatusRevision.current += 1;
+
+  savedChanges = {
+    academic: data.academic,
+  };
+} else if (!demo && changes.profile) {
+    const response = await fetch("/api/account/profile", {
+      method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({
+        profile: changes.profile,
+      }),
+    });
+
+    const data = await response.json();
+
+    if (!response.ok || !data.profile) {
+      throw new Error(data.error || "Could not save your profile.");
+    }
+
+    savedChanges = {
+      ...changes,
+      profile: data.profile,
+      name: data.name,
+    };
+  }
+
+  setStaffAccounts(items => ({
+    ...items,
+    [actor]: {
+      ...items[actor],
+      ...savedChanges,
+      is_synced: 0,
+    },
+  }));
+
+  log(action);
+}
   const signedInAccount=staffAccounts[actor];
+    const sectionStatusRevision = React.useRef(0);
+  const [sectionStatusError, setSectionStatusError] = React.useState("");
+
+  React.useEffect(() => {
+    if (demo || role !== "Student" || !actor) return;
+
+    let active = true;
+    let checking = false;
+    const controller = new AbortController();
+
+    async function refreshSectionStatus() {
+      if (checking) return;
+      checking = true;
+
+      const revision = sectionStatusRevision.current;
+
+      try {
+        const response = await fetch("/api/account/section-status", {
+          cache: "no-store",
+          signal: controller.signal,
+        });
+        const result = await response.json();
+
+        if (
+          !response.ok ||
+          result.account?.toLowerCase() !== actor.toLowerCase() ||
+          !Object.prototype.hasOwnProperty.call(result, "academic")
+        ) {
+          throw new Error(
+            result.error || "Could not refresh section verification."
+          );
+        }
+
+        if (active && revision === sectionStatusRevision.current) {
+          setSectionStatusError("");
+
+          setStaffAccounts(items => {
+            if (
+              !items[actor] ||
+              JSON.stringify(items[actor].academic) ===
+                JSON.stringify(result.academic)
+            ) {
+              return items;
+            }
+
+            return {
+              ...items,
+              [actor]: {
+                ...items[actor],
+                academic: result.academic,
+              },
+            };
+          });
+        }
+      } catch (error) {
+        if (active && error.name !== "AbortError") {
+          setSectionStatusError(
+            "Could not refresh section verification. Reconnect and try again."
+          );
+        }
+      } finally {
+        checking = false;
+      }
+    }
+
+    function refreshWhenVisible() {
+      if (!document.hidden) refreshSectionStatus();
+    }
+
+    refreshSectionStatus();
+
+    const timer = setInterval(refreshSectionStatus, 10000);
+
+    window.addEventListener("focus", refreshWhenVisible);
+    document.addEventListener("visibilitychange", refreshWhenVisible);
+
+    return () => {
+      active = false;
+      controller.abort();
+      clearInterval(timer);
+      window.removeEventListener("focus", refreshWhenVisible);
+      document.removeEventListener(
+        "visibilitychange",
+        refreshWhenVisible
+      );
+    };
+  }, [demo, role, actor]);
   const studentAccount=signedInAccount?.role==="Student" ? {...signedInAccount,email:actor} : demo ? demoStudent : null;
   const archivedForStudent=studentArchived[studentKey] || [];
   const mutedForStudent=studentMuted[studentKey] || [];
@@ -701,6 +2159,124 @@ function Shell() {
   const submissions=results[studentKey] || {};
   const studentLocks=attemptLocks[studentKey] || {};
   const classAssessments=assessments.filter(item=>item.state==="Published" && enrolledClasses.includes(item.subject));
+  React.useEffect(() => {
+  if (demo || role !== "Student" || !actor) return;
+
+  let saved;
+  try {
+    saved = JSON.parse(
+      sessionStorage.getItem("paez-assessment-result") || "null"
+    );
+  } catch {
+    return;
+  }
+
+  if (!saved || saved.student !== actor) return;
+
+  const item = classAssessments.find(
+    assessment =>
+      assessment.serverAssessment &&
+      assessment.id === saved.assessmentId
+  );
+
+  // Wait until the assessment and its submitted result have loaded.
+  if (!item || !submissions[item.id]) return;
+
+  setAssessmentAccess({ id: item.id, token: "" });
+  setUtility("assessment-access");
+}, [actor, role, demo, assessments, catalog, memberships, results]);
+  const resumeStarted = React.useRef(false);
+
+React.useEffect(() => {
+  if (demo || role !== "Student" || !actor || resumeStarted.current) return;
+
+  let saved;
+  try {
+    saved = JSON.parse(sessionStorage.getItem("paez-active-assessment") || "null");
+  } catch {
+    return;
+  }
+
+  if (!saved || saved.student !== actor) return;
+
+  const item = classAssessments.find(
+    assessment =>
+      assessment.serverAssessment &&
+      assessment.id === saved.assessmentId &&
+      assessment.classId === saved.classId
+  );
+
+  // Wait until the student's assessments have loaded.
+  if (!item) return;
+
+  resumeStarted.current = true;
+  setAssessmentAccess({ id: item.id, token: "" });
+
+startAssessment(item, "", "resume").catch(async error => {
+  try {
+    const attemptResponse = await fetch(
+      "/api/assessments/attempt?assessment_id=" +
+        encodeURIComponent(item.id),
+      { cache: "no-store" }
+    );
+
+    if (!attemptResponse.ok) throw error;
+
+    const attemptData = await attemptResponse.json();
+
+    if (
+      attemptData.attempt?.id !== saved.attemptId ||
+      attemptData.attempt?.status !== "Submitted"
+    ) {
+      throw error;
+    }
+
+    const resultResponse = await fetch(
+      "/api/assessments/result?assessment_id=" +
+        encodeURIComponent(item.id),
+      { cache: "no-store" }
+    );
+
+    const resultData = await resultResponse.json();
+
+    if (!resultResponse.ok || !resultData.result) {
+      throw new Error("Could not load the submitted result.");
+    }
+
+    const result = resultData.result;
+
+    setResults(previous => ({
+      ...previous,
+      [actor]: {
+        ...previous[actor],
+        [item.id]: {
+          score: result.score,
+          total: result.total_points,
+          correctCount: result.correct_count,
+          scoreReleased: result.score_released,
+          submittedAt: Date.parse(
+            result.submitted_at.replace(" ", "T") + "+08:00"
+          ),
+        },
+      },
+    }));
+
+    try {
+      sessionStorage.setItem("paez-assessment-result", JSON.stringify({
+        assessmentId: item.id,
+        student: actor,
+      }));
+      sessionStorage.removeItem("paez-active-assessment");
+    } catch (storageError) {
+      console.error("Could not remember the result screen.", storageError);
+    }
+
+    setUtility("assessment-access");
+  } catch (lookupError) {
+    setNotice(lookupError.message || "Could not resume the assessment.");
+  }
+});
+}, [actor, role, demo, assessments, catalog, memberships]);
   const visibleMaterials=materials.filter(item=>item.visible && item.files?.length && enrolledClasses.includes(item.subject));
   const availableExam=classAssessments.filter(item=>activeClasses.includes(item.subject) && isExam(item) && !submissions[item.id] &&
     !studentLocks[item.id] && clock>=scheduleTime(item.start) && clock<assessmentClosing(item)).sort((a,b)=>assessmentClosing(a)-assessmentClosing(b))[0];
@@ -715,16 +2291,184 @@ function Shell() {
     setShowClassModules(modules);
     navigate(CLASS_DETAIL);
   }
+  const restoredStudentLocation = React.useRef(null);
+
+React.useEffect(() => {
+  if (demo || role !== "Student" || !actor) {
+    restoredStudentLocation.current = null;
+    return;
+  }
+
+  // Wait until the student's class list has loaded, including an empty list.
+  if (!Array.isArray(memberships[actor])) return;
+
+  if (restoredStudentLocation.current?.student === actor) return;
+
+  const allowedPages = [
+    HOME,
+    CLASSES,
+    CLASS_DETAIL,
+    ARCHIVED_CLASSES,
+    TASKS,
+    PROFILE,
+  ];
+
+  let saved = null;
+
+  try {
+    saved = JSON.parse(
+      sessionStorage.getItem("paez-student-location") || "null"
+    );
+  } catch (error) {
+    console.error("Could not read the saved student page:", error);
+  }
+
+  let target = allowedPages.includes(page) ? page : HOME;
+  let classIndex = -1;
+
+  if (page === HOME &&
+      saved?.student === actor &&
+      allowedPages.includes(saved.page)) {
+    target = saved.page;
+
+    if (typeof saved.classId === "string") {
+      classIndex = catalog.findIndex(
+        entry => entry?.[5]?.id === saved.classId
+      );
+
+      if (!memberships[actor].includes(classIndex)) {
+        classIndex = -1;
+      }
+    }
+
+    if (target === CLASS_DETAIL && classIndex === -1) {
+      target = CLASSES;
+    }
+  } else if (target === CLASS_DETAIL) {
+    classIndex = activeStudentClass;
+
+    if (!memberships[actor].includes(classIndex) ||
+        !catalog[classIndex]?.[5]?.id) {
+      classIndex = -1;
+      target = CLASSES;
+    }
+  }
+
+  restoredStudentLocation.current = {
+    student: actor,
+    page: target,
+    classId: target === CLASS_DETAIL
+      ? catalog[classIndex]?.[5]?.id || null
+      : null,
+    pending: true,
+  };
+
+  if (classIndex !== -1) setActiveStudentClass(classIndex);
+  if (page !== target) setPage(target);
+}, [
+  demo,
+  role,
+  actor,
+  memberships,
+  catalog,
+  page,
+  activeStudentClass,
+]);
+
+React.useEffect(() => {
+  if (demo || role !== "Student" || !actor) return;
+
+  const restored = restoredStudentLocation.current;
+
+  if (!restored || restored.student !== actor) return;
+
+  const allowedPages = [
+    HOME,
+    CLASSES,
+    CLASS_DETAIL,
+    ARCHIVED_CLASSES,
+    TASKS,
+    PROFILE,
+  ];
+
+  if (!allowedPages.includes(page)) return;
+
+  const classId = page === CLASS_DETAIL
+    ? catalog[activeStudentClass]?.[5]?.id || null
+    : null;
+
+  // Prevent the initial Home render from overwriting the saved location.
+  if (restored.pending) {
+    if (page !== restored.page || classId !== restored.classId) return;
+    restored.pending = false;
+  }
+
+  if (page === CLASS_DETAIL &&
+      (!classId || !memberships[actor]?.includes(activeStudentClass))) {
+    return;
+  }
+
+  try {
+    sessionStorage.setItem(
+      "paez-student-location",
+      JSON.stringify({
+        student: actor,
+        page,
+        classId,
+      })
+    );
+  } catch (error) {
+    console.error("Could not remember the student page:", error);
+  }
+}, [
+  demo,
+  role,
+  actor,
+  page,
+  activeStudentClass,
+  catalog,
+  memberships,
+]);
   React.useEffect(()=>{
     if(page===CLASS_DETAIL && showClassModules){
       document.getElementById("class-study-modules")?.focus();
       setShowClassModules(false);
     }
   },[page,showClassModules]);
-  function openStudentMaterial(item) {
-    setStudentMaterial(item);
+  async function openStudentMaterial(item) {
+  try {
+    const files = await Promise.all(
+      item.files.map(async file => {
+        // Demo files are already available in the browser.
+        if (file instanceof Blob) return file;
+
+        const response = await fetch(
+          "/api/modules/file?file_id=" + encodeURIComponent(file.id),
+          { cache: "no-store" }
+        );
+
+        if (!response.ok) {
+          throw new Error("Could not open the PDF.");
+        }
+
+        const blob = await response.blob();
+
+        if (blob.type !== "application/pdf") {
+          throw new Error("The server did not return a PDF.");
+        }
+
+        return new File([blob], file.name, {
+          type: "application/pdf",
+        });
+      })
+    );
+
+    setStudentMaterial({ ...item, files });
     setUtility("study-material");
+  } catch (error) {
+    setNotice("Could not open the PDF. Please try again.");
   }
+}
   function toggleStudentClass(setPreferences,index,selected) {
     setPreferences(items=>({...items,[studentKey]:selected ? (items[studentKey] || []).filter(item=>item!==index) : [...(items[studentKey] || []),index]}));
   }
@@ -781,15 +2525,204 @@ function Shell() {
       ["Date of birth",studentAccount.profile.birthdate]] : []),
     ["Email address",studentAccount?.email],["Grade level",studentAccount?.academic?.grade],
     ["Strand",normalizeStrand(studentAccount?.academic?.strand)],["Section",studentAccount?.academic?.section],["Account role","Student"],
+        ["Section verification", studentAccount?.academic?.status_label],
+    ["Class Adviser", studentAccount?.academic?.adviser_name],
+    ["Section status update", sectionStatusError || null],
     ["Account status",demo ? "Demo workspace" : signedInAccount ? "Active" : null],["System UUID",signedInAccount?.user_uuid]
   ].filter(([,value])=>value)}/>;
   const visibleClassUpdates=enrolledClasses.filter(index=>!mutedForStudent.includes(index));
   const ownRequests=exemptionRequests.filter(item=>item.studentKey===studentKey && enrolledClasses.includes(item.subject));
+  React.useEffect(() => {
+if (
+  demo ||
+  !["Student", "Admin"].includes(role) ||
+  !actor ||
+  !catalog.length
+) {
+    return;
+  }
+
+  let active = true;
+  let loading = false;
+
+  async function loadExemptionRequests() {
+    if (loading) return;
+    loading = true;
+
+    try {
+      const response = await fetch(
+        "/api/assessments/exemption-requests",
+        { cache: "no-store" }
+      );
+
+      const data = await response.json();
+
+      if (!response.ok || !Array.isArray(data.requests)) {
+        throw new Error(
+          data.error || "Could not load exemption requests."
+        );
+      }
+
+      if (!active) return;
+
+      const requests = data.requests.map(item => {
+        const subject = catalog.findIndex(
+          entry => entry?.[5]?.id === item.class_id
+        );
+
+        const academic = catalog[subject]?.[5];
+
+        return {
+          id: item.id,
+          assessmentId: item.assessment_id,
+          assessmentTitle: item.assessment_title,
+          classId: item.class_id,
+          subject,
+          studentKey: item.student_email,
+          studentName: [
+            item.first_name,
+            item.last_name,
+          ].filter(Boolean).join(" "),
+          reason: item.reason,
+          status: item.status,
+          time: Date.parse(
+            item.requested_at.replace(" ", "T") + "+08:00"
+          ),
+          approvedAt:
+            item.status === "Approved" && item.reviewed_at
+              ? Date.parse(
+                  item.reviewed_at.replace(" ", "T") + "+08:00"
+                )
+              : null,
+                      tokenCode: item.token_code || "",
+          reviewNote: item.review_note,
+          tokenStartsAt: item.token_starts_at
+  ? Date.parse(item.token_starts_at.replace(" ", "T") + "+08:00")
+  : null,
+tokenExpiresAt: item.token_expires_at
+  ? Date.parse(item.token_expires_at.replace(" ", "T") + "+08:00")
+  : null,
+tokenUsedAt: item.token_used_at,
+tokenRevokedAt: item.token_revoked_at,
+          supportingFileName: item.supporting_file_name,
+          academic: {
+            grade: academic?.grade || "",
+            strand: academic?.strand || "",
+            section: item.section,
+          },
+        };
+      }).filter(item => item.subject !== -1);
+
+      setExemptionRequests(requests);
+    } catch (error) {
+      console.error("Could not load exemption requests:", error);
+    } finally {
+      loading = false;
+    }
+  }
+
+  loadExemptionRequests();
+  const timer = setInterval(loadExemptionRequests, 10000);
+
+  return () => {
+    active = false;
+    clearInterval(timer);
+  };
+}, [demo, role, actor, catalog]);
+  const missingStudentDetails = studentAccount
+    ? [
+        !studentAccount.emailVerified && "email verification",
+        !String(studentAccount.academic?.grade || "").trim()
+          && "grade level",
+        !String(studentAccount.academic?.strand || "").trim()
+          && "strand",
+        !String(studentAccount.academic?.section || "").trim()
+          && "section",
+                  !demo &&
+          studentAccount.academic?.can_join_classes !== true &&
+          "adviser section verification",
+      ].filter(Boolean)
+    : [];
+
+  const studentSetupComplete =
+    Boolean(studentAccount) && missingStudentDetails.length === 0;
+      const studentSectionMembership = !demo
+    ? studentAccount?.academic
+    : null;
   const updates=notificationDetails([
-    ...(studentAccount?.createdAt ? [{
-      id:"student-onboarding",category:"Account setup",title:"Complete your student profile",
-      detail:"Verify your Gmail address and complete your grade level, strand, and section in Account Settings.",
-      label:"Open profile",when:studentAccount.createdAt,open:()=>navigate(PROFILE)
+    ...(studentSectionMembership?.section_id ? [{
+      id: "section-verification-" +
+        studentSectionMembership.section_id + "-" +
+        studentSectionMembership.membership_version + "-" +
+        studentSectionMembership.verification_status + "-" +
+        Boolean(studentSectionMembership.section_available),
+
+      category: "Section verification",
+
+      title: studentSectionMembership.can_join_classes
+        ? "You are a Verified Section Student"
+        : studentSectionMembership.section_available === false
+          ? "Your official section needs attention"
+          : "Section verification pending",
+
+      detail: studentSectionMembership.can_join_classes
+        ? "Your Class Adviser approved your membership in " +
+          studentSectionMembership.section +
+          ". You can now join matching classes."
+        : studentSectionMembership.section_available === false
+          ? "Your official section is unavailable. Contact your school administrator."
+          : "Follow up with " +
+            (studentSectionMembership.adviser_name || "your Class Adviser") +
+            " to verify your membership in " +
+            studentSectionMembership.section + ".",
+
+      label: "View section details",
+      requiresCompletion: !studentSectionMembership.can_join_classes,
+      completed: Boolean(studentSectionMembership.can_join_classes),
+
+      when: studentSectionMembership.verified_at
+        ? Date.parse(
+            studentSectionMembership.verified_at.replace(" ", "T") +
+            "+08:00"
+          )
+        : studentSectionMembership.requested_at
+          ? Date.parse(
+              studentSectionMembership.requested_at.replace(" ", "T") +
+              "+08:00"
+            )
+          : 0,
+
+      open: () => setUtility("Academic Details"),
+    }] : []),
+
+    ...(studentAccount ? [{
+      id: "student-onboarding",
+      category: "Account setup",
+      title: studentSetupComplete
+        ? `Welcome, ${studentAccount.profile?.first || "student"}! Your setup is complete.`
+        : `Welcome, ${studentAccount.profile?.first || "student"}! Complete your personal details.`,
+      detail: studentSetupComplete
+        ? "Your email verification, grade level, strand, and section are complete."
+        : `Please complete: ${missingStudentDetails.join(", ")}. This reminder stays unread until everything is complete.`,
+      label: studentSetupComplete
+        ? "View profile"
+        : !studentAccount.emailVerified
+          ? "Verify email"
+          : "Complete academic details",
+      when: studentAccount.createdAt || 0,
+      requiresCompletion: true,
+      completed: studentSetupComplete,
+      open: () => {
+        if (studentSetupComplete) {
+          navigate(PROFILE);
+        } else {
+          setUtility(
+            !studentAccount.emailVerified
+              ? "Email Verification"
+              : "Academic Details"
+          );
+        }
+      },
     }] : []),
     ...visibleMaterials.filter(item=>!mutedForStudent.includes(item.subject)).map(item=>({
       id:JSON.stringify(["material",item.subject,item.title,item.postedAt]),category:"Study modules",title:"New module: "+item.title,
@@ -819,6 +2752,82 @@ function Shell() {
           label:result ? "View submission" : "Resume assessment",when:event.unlockedAt,open:()=>openAssessment(item)}))
       ];
     }),
+        ...(!demo
+      ? ownRequests
+          .filter(request =>
+            request.status === "Approved" &&
+            request.approvedAt
+          )
+          .map(request => {
+            const item = classAssessments.find(
+              assessment =>
+                assessment.id === request.assessmentId
+            );
+
+            const tokenAvailable = Boolean(
+              request.tokenCode &&
+              !request.tokenUsedAt &&
+              !request.tokenRevokedAt &&
+              request.tokenExpiresAt > clock
+            );
+
+            const accessStatus = request.tokenUsedAt
+              ? "This token has already been used."
+              : request.tokenRevokedAt
+                ? "This token has been revoked."
+                : request.tokenExpiresAt <= clock
+                  ? "The make-up access window has ended."
+                  : !request.tokenCode
+                    ? "Ask your teacher to reissue the exemption token."
+                    : "";
+
+            return {
+              id: "exemption-approved-" +
+                request.id + "-" + request.approvedAt,
+              category: "Assessment access",
+              title: "Exemption request approved: " +
+                (
+                  request.assessmentTitle ||
+                  item?.title ||
+                  "Assessment"
+                ),
+              detail:
+                "Your teacher approved your request. " +
+                classTitle(catalog[request.subject]) + ". " +
+                (
+                  tokenAvailable
+                    ? "Exemption token: " +
+                      request.tokenCode + ". "
+                    : ""
+                ) +
+                (
+                  request.tokenStartsAt &&
+                  request.tokenExpiresAt
+                    ? "Valid " +
+                      timestamp(request.tokenStartsAt) +
+                      " - " +
+                      timestamp(request.tokenExpiresAt) +
+                      " PHT. "
+                    : ""
+                ) +
+                accessStatus,
+              label: item
+                ? (
+                    tokenAvailable
+                      ? "Open assessment with token"
+                      : "View assessment"
+                  )
+                : "View assessments",
+              when: request.approvedAt,
+              open: () => item
+                ? openAssessment(
+                    item,
+                    tokenAvailable ? request.tokenCode : ""
+                  )
+                : navigate(TASKS),
+            };
+          })
+      : []),
     ...Object.entries(accessCodes).flatMap(([code,access])=>{
       const item=classAssessments.find(item=>item.id===access.assessmentId);
       if(access.kind!=="makeup" || !access.sentAt || access.studentKey!==studentKey || !item)return [];
@@ -834,13 +2843,22 @@ function Shell() {
         detail:(archivedBy || "School administration")+" · Read-only",label:"Open class",when:archivedAt,open:()=>viewClass(index)}] : [];
     })
   ]);
-  const notifications=useNotificationFeed(updates,demo ? "demo" : actor);
+ const notifications = useNotificationFeed(
+  updates.slice().sort((a, b) =>
+    Number(b.id === "student-onboarding") -
+    Number(a.id === "student-onboarding")
+  ),
+  demo ? "demo" : actor,
+  undefined,
+  !demo && role === "Student" && Boolean(actor),
+  message => setNotice(message)
+);
   const exemptionOptions=classAssessments.filter(item=>classLifecycle(catalog[item.subject],clock)==="Active" && !submissions[item.id]);
   const context={page,action,openNotifications:()=>navigate(page==="264:1612" ? prior : "264:1612"),
     role,signIn,signupDetails,completeSignup,studentAccount,demo,filter,setFilter,notifications,catalog,requestExemption,
     exemptionOptions,
     exemptionRequests:ownRequests.map(item=>({...item,classLabel:classTitle(catalog[item.subject]),
-      assessmentTitle:assessments.find(assessment=>assessment.id===item.assessmentId)?.title || "Assessment"})),
+    assessmentTitle:item.assessmentTitle || assessments.find(assessment=>assessment.id===item.assessmentId)?.title || "Assessment"})),
     validateEmail:address=>acceptsAccountEmail(role,address,staffAccounts[address.toLowerCase()]),
     classList:page===ARCHIVED_CLASSES ? classRows(archivedClasses,"archived") : classRows(activeClasses,"enrolled"),
     archivedCount:archivedClasses.length,enrolledCount:activeClasses.length,homeHero,currentClassCard,homeModules,taskBoard,profileDetails,latestResult,classHero,classWork,
@@ -867,8 +2885,30 @@ function Shell() {
     setBackupSnapshots(items=>({...items,[kind]:{time:Date.now(),count:Object.keys(staffAccounts).length+assessments.length+logs.length+reports.length+Object.values(results).reduce((total,items)=>total+Object.keys(items).length,0)}}));
     log("Requested preview backup",kind);
   }
-  function signOut() {
+  async function signOut() {
+  if (!demo) {
+    try {
+      const response = await fetch("/api/auth/logout", { method: "POST" });
+
+      if (!response.ok) {
+        throw new Error("Logout failed");
+      }
+    } catch {
+      setConfirmSignOut(false);
+      setNotice("Could not sign out. Check that the PHP server is running.");
+      return;
+    }
+  }
     setConfirmSignOut(false);
+try {
+  restoredStudentLocation.current = null;
+  sessionStorage.removeItem("paez-student-location");
+  sessionStorage.removeItem("paez-admin-location");
+  sessionStorage.removeItem("paez-active-assessment");
+  sessionStorage.removeItem("paez-assessment-result");
+} catch (error) {
+  console.error("Could not clear the saved session:", error);
+}
     setStaffSession(null);
     setActor("");
     setUtility(null);
@@ -942,6 +2982,82 @@ function Shell() {
   const accessedAssessment=classAssessments.find(item=>item.id===assessmentAccess?.id);
   const showExamAccess=utility==="assessment-access" && accessedAssessment;
   const assessmentResult=accessedAssessment && submissions[accessedAssessment.id];
+  React.useEffect(() => {
+  if (
+    demo ||
+    role !== "Student" ||
+    !actor ||
+    !showExamAccess ||
+    !accessedAssessment?.serverAssessment ||
+    !assessmentResult
+  ) {
+    return;
+  }
+
+  let active = true;
+  let loading = false;
+  const assessmentId = accessedAssessment.id;
+
+  async function refreshResult() {
+    if (loading) return;
+    loading = true;
+
+    try {
+      const response = await fetch(
+        "/api/assessments/result?assessment_id=" +
+          encodeURIComponent(assessmentId),
+        { cache: "no-store" }
+      );
+
+      const data = await response.json();
+
+      if (!response.ok || !data.result) {
+        throw new Error(data.error || "Could not update the result.");
+      }
+
+      if (!active) return;
+
+      const result = data.result;
+
+      setResults(previous => ({
+        ...previous,
+        [actor]: {
+          ...previous[actor],
+          [assessmentId]: {
+            ...previous[actor]?.[assessmentId],
+            score: result.score,
+            total: result.total_points,
+            correctCount: result.correct_count,
+            scoreReleased: result.score_released,
+            submittedAt: Date.parse(
+              result.submitted_at.replace(" ", "T") + "+08:00"
+            ),
+          },
+        },
+      }));
+    } catch (error) {
+      console.error("Could not update the assessment result:", error);
+    } finally {
+      loading = false;
+    }
+  }
+
+  refreshResult();
+  const timer = setInterval(refreshResult, 10000);
+
+  return () => {
+    active = false;
+    clearInterval(timer);
+  };
+}, [
+  demo,
+  role,
+  actor,
+  utility,
+  accessedAssessment?.id,
+  accessedAssessment?.serverAssessment,
+  Boolean(assessmentResult),
+]); 
   const assessmentUnavailable=showExamAccess && classLifecycle(catalog[accessedAssessment.subject],clock)!=="Active";
   const assessmentDetails=showExamAccess && !assessmentResult &&
     <AssessmentAccess key={accessedAssessment.id+assessmentAccess.token} item={accessedAssessment}
@@ -953,6 +3069,11 @@ function Shell() {
       setNotice("Submit the assessment before leaving this page.");
       return;
     }
+    try {
+  sessionStorage.removeItem("paez-assessment-result");
+} catch (error) {
+  console.error("Could not clear the result screen.", error);
+}
     setUtility(null);
     navigate(target);
   }
@@ -963,10 +3084,23 @@ function Shell() {
         onOpen={()=>leaveExam("264:1612")} onHome={()=>leaveExam(HOME)}/>
       {showExamAttempt ? <AssessmentAttempt key={attempt.id} assessment={attempt} subject={classTitle(catalog[attempt.subject])}
           onComplete={finishAssessment} onLock={lockAssessment} onVisibilityChange={recordTabVisibility}/> :
-        assessmentResult ? <ExamResult assessment={accessedAssessment} result={assessmentResult} subject={classTitle(catalog[accessedAssessment.subject])}
-          released={scoreReleaseTime(accessedAssessment,assessmentResult)<=clock}
-          student={studentAccount?.name || (demo ? demoStudent.name : actor)} faculty={catalog[accessedAssessment.subject]?.[5]?.faculty}
-          onTasks={()=>leaveExam(TASKS)} onHome={()=>leaveExam(HOME)}/> :
+       assessmentResult ? <>
+  <ExamResult
+    assessment={accessedAssessment}
+    result={assessmentResult}
+    subject={classTitle(catalog[accessedAssessment.subject])}
+    released={scoreReleaseTime(accessedAssessment,assessmentResult)<=clock}
+    student={studentAccount?.name || (demo ? demoStudent.name : actor)}
+    faculty={catalog[accessedAssessment.subject]?.[5]?.faculty}
+    onTasks={()=>leaveExam(TASKS)}
+    onHome={()=>leaveExam(HOME)}
+  />
+
+  {accessedAssessment.serverAssessment && <ExamCard>
+    <h2>Answer recovery</h2>
+    <StudentAnswerRecovery item={accessedAssessment}/>
+  </ExamCard>}
+</> :
         <ExamPage step={0} backLabel="Back to Tasks" onBack={()=>leaveExam(TASKS)}>
           <ExamCard><p className="screen-264-1139-p-7">{classTitle(catalog[accessedAssessment.subject])}</p>
             <h2 className="screen-264-1139-p-12">{accessedAssessment.title}</h2>
@@ -982,23 +3116,33 @@ function Shell() {
       memberships={memberships} accessCodes={accessCodes} clock={clock} inProgress={inProgress}
       materials={materials} setMaterials={setMaterials} results={results} accounts={staffAccounts}
       issue={()=>setUtility("issue")} log={log} issueCode={issueCode} sendExemptionToken={sendExemptionToken}
-      exemptionRequests={exemptionRequests} reports={reports} attemptLocks={attemptLocks} unlockAssessment={unlockAssessment}
+      exemptionRequests={exemptionRequests} setExemptionRequests={setExemptionRequests} reports={reports} attemptLocks={attemptLocks} unlockAssessment={unlockAssessment}
       tabActivity={tabActivity} reviewTabEvent={reviewTabEvent}
       notificationHistory={staffNotificationHistory}
       account={signedInAccount} email={actor} verifyActor={verifyActor} updateAccount={updateAccount}/> :
       staffSession==="Superadmin" ? <SuperadminPortal hub={demo ? demoHub : sync.hub} sync={sync} syncHistory={syncHistory} onSyncPending={syncPendingRecords}
         onCreateInvite={createStaffInvite} onRequestLogout={requestSignOut}
         notificationHistory={staffNotificationHistory}
-        governance={{catalog,setCatalog,memberships,accounts:staffAccounts,setAccounts:setStaffAccounts,reports,setReports,logs,log,clock,actor,verifyActor,updateAccount,materials,backupSnapshots,previewBackup}}/> :
+        governance={{demo,supportState,catalog,setCatalog,memberships,accounts:staffAccounts,setAccounts:setStaffAccounts,reports,setReports,logs,log,clock,actor,verifyActor,updateAccount,materials,backupSnapshots,previewBackup}}/> :
       examPortal || studentPortal}
     <dialog className={`admin-dialog spec-utility${utility==="issue" ? " report-dialog" : ""}`} ref={utilityDialog}
       aria-labelledby={utility==="issue" ? "issue-title" : undefined}
       aria-label={utility==="study-material" ? "Study module" : utility || undefined} onCancel={()=>setUtility(null)}>
       {[...accountSettings,...studentSettings].some(([kind])=>kind===utility) && <section className="spec-form">
         <h2>{utility}</h2>
-        <AccountSettings key={utility} kind={utility} account={signedInAccount} email={actor} verify={verifyActor} onSave={changes=>{
-          updateAccount(changes,utility);setUtility(null);setNotice("Account settings updated.");
-        }} onClose={()=>setUtility(null)}/>
+<AccountSettings
+  key={utility}
+  kind={utility}
+  account={signedInAccount}
+  email={actor}
+  verify={verifyActor}
+  onSave={async changes => {
+    await updateAccount(changes, utility);
+    setUtility(null);
+    setNotice("Account settings updated.");
+  }}
+  onClose={() => setUtility(null)}
+/>
       </section>}
       {utility==="study-material" && studentMaterial && <section className="spec-form">
         <h2>{studentMaterial.title}</h2>

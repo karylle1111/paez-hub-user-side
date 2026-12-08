@@ -183,6 +183,105 @@ fs.watch(root, (_event, name) => {
 
 const server = http.createServer((request, response) => {
   const pathname = new URL(request.url, "http://127.0.0.1").pathname;
+    const authEndpoints = {
+    "/api/assessments/accept-recovery": "/accept_answer_recovery.php",
+    "/api/assessments/reject-recovery": "/reject_answer_recovery.php",
+    "/api/assessments/recovery-requests": "/list_answer_recovery_requests.php",
+    "/api/assessments/attempt": "/get_student_attempt.php",
+    "/api/assessments/request-recovery": "/request_answer_recovery.php",
+    "/api/assessments/result": "/student_assessment_result.php",
+    "/api/assessments/generate-pin": "/generate_assessment_pin.php",
+    "/api/assessments/submit": "/submit_assessment.php",
+    "/api/assessments/save-answer": "/save_attempt_answer.php",
+    "/api/assessments/visibility": "/record_assessment_visibility.php",
+    "/api/assessments/visibility-list": "/list_assessment_visibility.php",
+    "/api/assessments/monitor": "/monitor_assessment_students.php",
+    "/api/assessments/unlock": "/unlock_assessment_attempt.php",
+    "/api/assessments/lock-notifications": "/list_assessment_lock_notifications.php",
+    "/api/assessments/close": "/close_assessment.php",
+    "/api/assessments/reopen": "/reopen_assessment.php",
+    "/api/assessments/release-scores": "/release_assessment_scores.php",
+    "/api/assessments/records": "/list_assessment_records.php",
+    "/api/assessments/submission": "/get_assessment_submission.php",
+    "/api/assessments/request-exemption": "/request_assessment_exemption.php",
+    "/api/assessments/exemption-requests": "/list_assessment_exemption_requests.php",
+    "/api/assessments/exemption-file": "/assessment_exemption_file.php",
+    "/api/assessments/reject-exemption": "/reject_assessment_exemption.php",
+    "/api/assessments/generate-exemption-token": "/generate_assessment_exemption_token.php",
+    "/api/assessments/start": "/start_assessment.php",
+    "/api/assessments/student": "/list_student_assessments.php",
+    "/api/assessments/publish": "/publish_assessment.php",
+    "/api/assessments/save-draft": "/save_assessment_draft.php",
+    "/api/assessments/list": "/list_assessments.php",
+    "/api/modules/visibility": "/set_module_visibility.php",
+    "/api/modules/file": "/module_file.php",
+    "/api/modules/list": "/list_modules.php",
+    "/api/modules/upload": "/upload_module.php",
+    "/api/classes/students": "/class_students.php",
+        "/api/classes/remove-student": "/remove_class_student.php",
+    "/api/classes/join": "/join_class.php",
+    "/api/classes/student": "/list_student_classes.php",
+    "/api/classes/archive": "/set_class_archive.php",
+    "/api/strands/list": "/list_strands.php",
+    "/api/strands/manage": "/manage_strands.php",
+    "/api/strands/save": "/save_strand.php",
+    "/api/sections/manage": "/manage_sections.php",
+    "/api/sections/save": "/save_section.php",
+    "/api/sections/options": "/section_options.php",
+    "/api/advisory/classes": "/advisory_classes.php",
+    "/api/advisory/approve": "/approve_section_students.php",
+    "/api/account/section-status": "/student_section_status.php",
+    "/api/classes/list": "/list_classes.php",
+    "/api/classes/create": "/create_class.php",
+    "/api/auth/login": "/login.php",
+    "/api/auth/session": "/session.php",
+    "/api/account/profile": "/update_profile.php",
+    "/api/account/academic": "/update_academic_details.php",
+    "/api/account/academic-options": "/student_academic_options.php",
+    "/api/account/change-password": "/change_password.php",
+    "/api/account/security-questions": "/account_security_questions.php",
+    "/api/notifications/state": "/notification_state.php",
+    "/api/support/reports": "/support_reports.php",
+    "/api/staff/invitations/create": "/create_staff_invitation.php",
+    "/api/staff/invitations/accept": "/staff_invitation.php",
+    "/api/accounts/list": "/list_accounts.php",
+    "/api/accounts/suspension": "/set_account_suspension.php",
+    "/api/accounts/deletion": "/set_account_deletion.php",
+    "/api/accounts/demote": "/demote_account.php",
+    "/api/accounts/activity": "/list_account_activity.php",
+    "/api/superadmin/overview": "/superadmin_overview.php",
+    "/api/superadmin/system-status": "/system_status.php",
+        "/api/superadmin/backups": "/backup_jobs.php",
+            "/api/superadmin/backups/download": "/backup_download.php",
+    "/api/superadmin/classes": "/list_superadmin_classes.php",
+    "/api/auth/logout": "/logout.php",
+    "/api/auth/register": "/register_student.php",
+    "/api/auth/recovery-questions": "/recovery_questions.php",
+    "/api/auth/reset-password": "/reset_password.php",
+  };
+
+  if (authEndpoints[pathname]) {
+    const backendRequest = http.request({
+      hostname: "127.0.0.1",
+      port: 8000,
+      path: authEndpoints[pathname] + new URL(request.url, "http://127.0.0.1").search,
+      method: request.method,
+      headers: { ...request.headers, host: "127.0.0.1:8000" },
+    }, backendResponse => {
+      response.writeHead(backendResponse.statusCode, backendResponse.headers);
+      backendResponse.pipe(response);
+    });
+
+    backendRequest.on("error", () => {
+      if (!response.headersSent) {
+        response.writeHead(502, { "Content-Type": "application/json" });
+      }
+      response.end(JSON.stringify({ error: "PHP server is unavailable." }));
+    });
+
+    request.pipe(backendRequest);
+    return;
+  }
   if(pathname==="/api/preview/codes") {
     void sendPreviewCode(request,response);
     return;

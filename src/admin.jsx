@@ -17,6 +17,7 @@ const demoClassStudents = [
   ["JV","Villanueva, Joel","In progress","Question 17 of 20"],
 ].map(([initials,name,status,detail],index)=>({initials,name,status,detail,number:"DEMO-"+(110+index),email:"student-"+(index+1)+"@example.invalid"}));
 const adminIcon = {
+    "Advisory Class": "nav-classes",
   Home:"nav-home",Classes:"nav-classes",Records:"records",Profile:"nav-profile",
   Notifications:"bell","Generate Access Code":"key","Upload Material":"plus","New Assessment":"assessment",
 };
@@ -233,17 +234,158 @@ function WorkspaceHeader({portal,title,unread,current,onOpen,onHome,nodeProps}) 
   <div className="portal-header-identity"><p>{portal}</p><h1>{title}</h1></div>,
   <div className="admin-header-actions"><NotificationBell unread={unread} current={current} onOpen={onOpen}/></div>);
 }
-function useNotificationFeed(entries,scope,sharedHistory) {
-  const localHistory=React.useState({});
-  const [history,setHistory]=sharedHistory || localHistory;
-  const {read=[],dismissed=[]}=history[scope] || {};
-  const items=entries.filter(entry=>!dismissed.includes(entry.id)).map(entry=>({...entry,unread:!read.includes(entry.id)}));
-  const update=(field,ids)=>setHistory(previous=>({...previous,[scope]:{
-    ...previous[scope],[field]:[...new Set([...(previous[scope]?.[field] || []),...ids])]
-  }}));
-  return {items,unread:items.filter(item=>item.unread).length,
-    markRead:id=>update("read",[id]),markAllRead:()=>update("read",items.map(item=>item.id)),
-    clear:()=>update("dismissed",items.map(item=>item.id))};
+function useNotificationFeed(
+  entries,
+  scope,
+  sharedHistory,
+  persist = false,
+  onError
+) {
+  const localHistory = React.useState({});
+  const [history, setHistory] = sharedHistory || localHistory;
+  const errorHandler = React.useRef(onError);
+
+  React.useEffect(() => {
+    errorHandler.current = onError;
+  }, [onError]);
+
+  const accountEmail = scope
+    .replace(/^(Admin|Superadmin):/, "")
+    .toLowerCase();
+
+  function reportError(error) {
+    const message = error.message || "Could not save notification status.";
+    console.error("Notification status:", message);
+    errorHandler.current?.(message);
+  }
+
+  function mergeHistory(readIds, dismissedIds) {
+    setHistory(previous => ({
+      ...previous,
+      [scope]: {
+        ...previous[scope],
+        read: [...new Set([
+          ...(previous[scope]?.read || []),
+          ...readIds,
+          ...dismissedIds,
+        ])],
+        dismissed: [...new Set([
+          ...(previous[scope]?.dismissed || []),
+          ...dismissedIds,
+        ])],
+      },
+    }));
+  }
+
+  React.useEffect(() => {
+    if (!persist || !accountEmail) return;
+
+    let active = true;
+    const controller = new AbortController();
+
+    async function loadHistory() {
+      try {
+        const response = await fetch(
+          "/api/notifications/state?account_email=" +
+            encodeURIComponent(accountEmail),
+          {
+            cache: "no-store",
+            signal: controller.signal,
+          }
+        );
+
+        const data = await response.json();
+
+        if (!response.ok ||
+            data.account?.toLowerCase() !== accountEmail ||
+            !Array.isArray(data.read) ||
+            !Array.isArray(data.dismissed)) {
+          throw new Error(
+            data.error || "Could not load notification status."
+          );
+        }
+
+        if (active) mergeHistory(data.read, data.dismissed);
+      } catch (error) {
+        if (active && error.name !== "AbortError") {
+          reportError(error);
+        }
+      }
+    }
+
+    loadHistory();
+
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [scope, persist, accountEmail]);
+
+  const {read = [], dismissed = []} = history[scope] || {};
+
+  const items = entries
+    .filter(entry =>
+      (entry.requiresCompletion && !entry.completed) ||
+      !dismissed.includes(entry.id)
+    )
+    .map(entry => ({
+      ...entry,
+      unread: entry.requiresCompletion
+        ? !entry.completed
+        : !read.includes(entry.id),
+    }));
+  async function update(field, ids) {
+    const uniqueIds = [...new Set(ids)].filter(id =>
+      !entries.some(entry =>
+        entry.id === id &&
+        entry.requiresCompletion &&
+        !entry.completed
+      )
+    );
+    if (!uniqueIds.length) return;
+
+    try {
+      for (let offset = 0; offset < uniqueIds.length; offset += 500) {
+        const batch = uniqueIds.slice(offset, offset + 500);
+
+        if (persist) {
+          const response = await fetch("/api/notifications/state", {
+            method: "POST",
+            headers: {"Content-Type": "application/json"},
+            body: JSON.stringify({
+              account_email: accountEmail,
+              action: field === "dismissed" ? "dismiss" : "read",
+              ids: batch,
+            }),
+          });
+
+          const data = await response.json();
+
+          if (!response.ok ||
+              data.account?.toLowerCase() !== accountEmail) {
+            throw new Error(
+              data.error || "Could not save notification status."
+            );
+          }
+        }
+
+        mergeHistory(
+          field === "read" ? batch : [],
+          field === "dismissed" ? batch : []
+        );
+      }
+    } catch (error) {
+      reportError(error);
+    }
+  }
+
+  return {
+    items,
+    unread: items.filter(item => item.unread).length,
+    markRead: id => update("read", [id]),
+    markAllRead: () => update("read", items.map(item => item.id)),
+    clear: () => update("dismissed", items.map(item => item.id)),
+  };
 }
 function NotificationFeed({items,filter,onFilter,onReadAll,onClear,onOpen,topic}) {
   const unread=items.filter(item=>item.unread).length;
@@ -265,12 +407,1584 @@ function NotificationFeed({items,filter,onFilter,onReadAll,onClear,onOpen,topic}
 }
 const recordFields=["grade","strand","section","subject","assessment"];
 const emptyRecordFilters={grade:"",strand:"",section:"",subject:"",assessment:""};
+function RemoveClassStudent({
+  student,
+  classId,
+  classLabel,
+  onCancel,
+  onRemoved,
+}) {
+  const [busy, setBusy] = React.useState(false);
+  const [error, setError] = React.useState("");
+  const submitting = React.useRef(false);
+
+  async function submit(event) {
+    event.preventDefault();
+
+    if (submitting.current) return;
+
+    if (
+      !classId ||
+      !student?.studentId ||
+      !student?.enrollmentId
+    ) {
+      setError(
+        "Reload the student list before removing this student."
+      );
+      return;
+    }
+
+    submitting.current = true;
+    setBusy(true);
+    setError("");
+
+    try {
+      const response = await fetch(
+        "/api/classes/remove-student",
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            class_id: classId,
+            student_id: student.studentId,
+            enrollment_id: student.enrollmentId,
+          }),
+        }
+      );
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(
+          data.error || "Could not remove the student."
+        );
+      }
+
+      if (
+        data.class_id !== classId ||
+        data.student_id !== student.studentId ||
+        data.enrollment_id !== student.enrollmentId
+      ) {
+        throw new Error(
+          "The server returned an invalid removal result. Reload the student list."
+        );
+      }
+
+      onRemoved(data);
+    } catch (error) {
+      setError(
+        error.message || "Could not connect to the server."
+      );
+    } finally {
+      submitting.current = false;
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form
+      className="spec-form"
+      aria-busy={busy}
+      onSubmit={submit}
+      onKeyDown={event => {
+        if (event.key === "Escape" && submitting.current) {
+          event.preventDefault();
+        }
+      }}
+    >
+      <h2 id="admin-dialog-title">Remove student?</h2>
+
+      <p>
+        Remove <strong>{student.name}</strong> from{" "}
+        <strong>{classLabel}</strong>?
+      </p>
+
+      <p>
+        Their account, submitted answers, and grades will
+        be preserved. They can rejoin using a valid class code.
+      </p>
+
+      {error && (
+        <p className="assessment-error" role="alert">
+          {error}
+        </p>
+      )}
+
+      <div className="admin-buttons">
+        <AdminButton
+          tone="plain"
+          disabled={busy}
+          onClick={onCancel}
+        >
+          Cancel
+        </AdminButton>
+
+        <AdminButton
+          type="submit"
+          tone="danger"
+          disabled={busy}
+        >
+          {busy ? "Removing..." : "Remove student"}
+        </AdminButton>
+      </div>
+    </form>
+  );
+}
+function AssessmentSubmissionReview({attemptId, onClose}) {
+  const [review, setReview] = React.useState(null);
+  const [loading, setLoading] = React.useState(true);
+  const [error, setError] = React.useState("");
+  const [refresh, setRefresh] = React.useState(0);
+
+  React.useEffect(() => {
+    let active = true;
+    const controller = new AbortController();
+
+    async function loadSubmission() {
+      setLoading(true);
+      setError("");
+      setReview(null);
+
+      try {
+        const response = await fetch(
+          "/api/assessments/submission?attempt_id=" +
+            encodeURIComponent(attemptId),
+          {
+            cache: "no-store",
+            signal: controller.signal,
+          }
+        );
+
+        const data = await response.json();
+
+        if (!response.ok ||
+            !data.submission ||
+            !Array.isArray(data.questions)) {
+          throw new Error(
+            data.error || "Could not load the submitted answers."
+          );
+        }
+
+        if (active) setReview(data);
+      } catch (error) {
+        if (active && error.name !== "AbortError") {
+          setError(
+            error.message || "Could not load the submitted answers."
+          );
+        }
+      } finally {
+        if (active) setLoading(false);
+      }
+    }
+
+    loadSubmission();
+
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [attemptId, refresh]);
+
+  function formatAnswer(value, question) {
+    if (value === null ||
+        value === undefined ||
+        value === "" ||
+        (Array.isArray(value) && value.length === 0)) {
+      return "No answer";
+    }
+
+    const values = Array.isArray(value) ? value : [value];
+
+    return values.map(answer => {
+      const text = String(answer);
+
+      if (question.question_type !== "text" &&
+          /^[A-Z]$/.test(text) &&
+          Array.isArray(question.choices)) {
+        const choice = question.choices[text.charCodeAt(0) - 65];
+
+        if (choice !== undefined) {
+          return text + ". " + String(choice);
+        }
+      }
+
+      return text;
+    }).join("; ");
+  }
+
+  const submission = review?.submission;
+
+  return <section className="spec-form">
+    <h2 id="admin-dialog-title">Submitted answers</h2>
+
+    {loading && <p role="status">Loading submission...</p>}
+    {error && <p className="assessment-error" role="alert">{error}</p>}
+
+    {submission && <>
+      <PortalDetails compact rows={[
+        ["Student", [
+          submission.first_name,
+          submission.last_name,
+        ].filter(Boolean).join(" ") || submission.student_email],
+        ["Assessment", submission.assessment_title],
+        ["Class", submission.subject + " · " + submission.section],
+        ["Score", submission.score + " / " + submission.total_points],
+        ["Correct answers", submission.correct_count],
+        ["Submitted", submission.submitted_at
+          ? timestamp(Date.parse(
+              submission.submitted_at.replace(" ", "T") + "+08:00"
+            )) + " PHT"
+          : "Unavailable"],
+      ]}/>
+
+      <p>Questions are shown in the assessment's original order.</p>
+
+      {review.questions.length ? review.questions.map(
+        (question, index) => (
+          <article className="admin-inset" key={question.id}>
+            <h3>Question {index + 1}</h3>
+
+            <p style={{whiteSpace: "pre-wrap"}}>
+              {question.question_text}
+            </p>
+
+            <p style={{whiteSpace: "pre-wrap"}}>
+              <strong>Student's answer: </strong>
+              {formatAnswer(question.response, question)}
+            </p>
+
+            <p style={{whiteSpace: "pre-wrap"}}>
+              <strong>Correct answer: </strong>
+              {formatAnswer(question.correct_answer, question)}
+            </p>
+
+            <p>
+              <strong>
+                {question.is_correct ? "Correct" : "Incorrect"}
+              </strong>
+              {" · "}
+              {question.earned_points} / {question.points} points
+            </p>
+          </article>
+        )
+      ) : <p>No questions were found.</p>}
+    </>}
+
+    <div className="admin-buttons">
+      <AdminButton tone="plain" onClick={onClose}>
+        Close
+      </AdminButton>
+
+      {error && (
+        <AdminButton
+          tone="primary"
+          disabled={loading}
+          onClick={() => setRefresh(value => value + 1)}
+        >
+          Retry
+        </AdminButton>
+      )}
+    </div>
+  </section>;
+}
+function ReopenAssessment({
+  assessment,
+  demo,
+  onCancel,
+  onReopened,
+}) {
+  const [end, setEnd] = React.useState("");
+  const [busy, setBusy] = React.useState(false);
+  const [error, setError] = React.useState("");
+  const submitting = React.useRef(false);
+
+  function databaseTime(time) {
+    return new Date(time + 8 * 60 * 60 * 1000)
+      .toISOString()
+      .slice(0, 19)
+      .replace("T", " ");
+  }
+
+  async function submit(event) {
+    event.preventDefault();
+
+    if (submitting.current) return;
+
+    const endMs = scheduleTime(end);
+
+    if (
+      !Number.isFinite(endMs) ||
+      endMs <= Date.now() ||
+      endMs <= scheduleTime(assessment.start)
+    ) {
+      setError(
+        "Choose a new end time after now and the scheduled start."
+      );
+      return;
+    }
+
+    submitting.current = true;
+    setBusy(true);
+    setError("");
+
+    try {
+      if (demo) {
+        onReopened(end);
+        return;
+      }
+
+      const response = await fetch("/api/assessments/reopen", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          assessment_id: assessment.id,
+          end_ms: endMs,
+          expected_end_at: databaseTime(
+            scheduleTime(assessment.end)
+          ),
+          expected_closed_at: assessment.closedAt
+            ? databaseTime(Number(assessment.closedAt))
+            : null,
+        }),
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(
+          data.error || "Could not reopen the assessment."
+        );
+      }
+
+      if (
+        data.assessment_id !== assessment.id ||
+        data.closed_at !== null ||
+        typeof data.end_at !== "string" ||
+        !Number.isFinite(
+          Date.parse(data.end_at.replace(" ", "T") + "+08:00")
+        )
+      ) {
+        throw new Error(
+          "The Hub returned an invalid reopening result."
+        );
+      }
+
+      onReopened(data.end_at.replace(" ", "T"));
+    } catch (error) {
+      setError(
+        error.message || "Could not connect to the Hub."
+      );
+    } finally {
+      submitting.current = false;
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form
+      className="spec-form"
+      aria-busy={busy}
+      onSubmit={submit}
+    >
+      <h2 id="admin-dialog-title">Reopen assessment?</h2>
+
+      <p><strong>{assessment.title}</strong></p>
+
+      <p>
+        Students without a submitted attempt can start during
+        the reopened period. Submitted answers and grades
+        remain unchanged.
+      </p>
+
+      <p>
+        Generate a new Session PIN afterward. Previous PINs
+        and unused make-up tokens will be invalidated.
+      </p>
+
+      <AdminField
+        label="New assessment end date and time (PHT)"
+        type="datetime-local"
+        value={end}
+        min={manilaDateTime()}
+        disabled={busy}
+        required
+        onChange={event => {
+          setEnd(event.target.value);
+          setError("");
+        }}
+      />
+
+      {error && (
+        <p className="assessment-error" role="alert">
+          {error}
+        </p>
+      )}
+
+      <div className="admin-buttons">
+        <AdminButton
+          tone="plain"
+          disabled={busy}
+          onClick={onCancel}
+        >
+          Cancel
+        </AdminButton>
+
+        <AdminButton
+          type="submit"
+          tone="primary"
+          disabled={busy}
+        >
+          {busy ? "Reopening..." : "Reopen assessment"}
+        </AdminButton>
+      </div>
+    </form>
+  );
+}
+function ForceCloseAssessment({ assessment, demo, onCancel, onClosed }) {
+  const [busy, setBusy] = React.useState(false);
+  const [error, setError] = React.useState("");
+
+  async function closeAssessment() {
+    if (busy) return;
+
+    setBusy(true);
+    setError("");
+
+    try {
+      if (demo) {
+        onClosed(Date.now(), null);
+        return;
+      }
+
+      const response = await fetch("/api/assessments/close", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+body: JSON.stringify({
+  assessment_id: assessment.id,
+  include_makeup: Boolean(assessment.closedAt),
+  expected_closed_at: assessment.closedAt
+    ? new Date(
+        Number(assessment.closedAt) + 8 * 60 * 60 * 1000
+      ).toISOString().slice(0, 19).replace("T", " ")
+    : null,
+}),
+      });
+
+      const data = await response.json();
+
+      if (!response.ok || !data.closed_at) {
+        throw new Error(data.error || "Could not close the assessment.");
+      }
+
+      const closedAt = Date.parse(
+        data.closed_at.replace(" ", "T") + "+08:00"
+      );
+
+      if (!Number.isFinite(closedAt)) {
+        throw new Error("The hub returned an invalid closure time.");
+      }
+
+      onClosed(closedAt, data.submitted_count);
+    } catch (error) {
+      setError(error.message || "Could not connect to the hub.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return <section className="spec-form">
+    <h2 id="admin-dialog-title">Close assessment for everyone?</h2>
+
+    <p><strong>{assessment.title}</strong></p>
+
+    <p>
+      Students will no longer be able to start or continue this assessment.
+      In-progress attempts will be submitted and graded using answers already
+      saved on the hub.
+    </p>
+
+    <p>
+      Answers still on a disconnected device can be sent for teacher review
+      through answer recovery.
+    </p>
+
+    {error && <p role="alert">{error}</p>}
+
+    <div className="admin-buttons">
+      <AdminButton tone="plain" disabled={busy} onClick={onCancel}>
+        Cancel
+      </AdminButton>
+      <AdminButton tone="danger" disabled={busy} onClick={closeAssessment}>
+        {busy ? "Closing..." : "Close for everyone"}
+      </AdminButton>
+    </div>
+  </section>;
+}
+function VisibilityEvents({ assessmentId, onClose }) {
+  const [events, setEvents] = React.useState([]);
+  const [loading, setLoading] = React.useState(true);
+  const [error, setError] = React.useState("");
+
+  React.useEffect(() => {
+    let active = true;
+    let loadingRequest = false;
+
+    async function loadEvents() {
+      if (loadingRequest) return;
+      loadingRequest = true;
+
+      try {
+       const response = await fetch(
+  "/api/assessments/visibility-list?assessment_id=" + encodeURIComponent(assessmentId), {
+          cache: "no-store",
+        });
+
+        const data = await response.json();
+
+        if (!response.ok || !Array.isArray(data.events)) {
+          throw new Error(data.error || "Could not load monitoring events.");
+        }
+
+        if (active) {
+          setEvents(data.events);
+          setError("");
+        }
+      } catch (error) {
+        if (active) {
+          setError(error.message || "Could not load monitoring events.");
+        }
+      } finally {
+        loadingRequest = false;
+        if (active) setLoading(false);
+      }
+    }
+
+    loadEvents();
+    const timer = setInterval(loadEvents, 10000);
+
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
+}, [assessmentId]);
+
+  return <section className="spec-form">
+    <h2 id="admin-dialog-title">Assessment visibility events</h2>
+
+    <p>
+      These events show when an assessment page was hidden or became visible.
+      They do not show the student’s screen or explain why the page was hidden.
+    </p>
+
+    {loading && <p>Loading events...</p>}
+    {error && <p role="alert">{error}</p>}
+    {!loading && !error && events.length === 0 && <p>No events recorded yet.</p>}
+
+    <div style={{ maxHeight: "45vh", overflowY: "auto" }}>
+      {events.map(event => <article key={event.id} className="admin-card">
+        <strong>{event.assessment_title}</strong>
+        <p>{event.subject} · {event.section}</p>
+        <p>Student: {event.first_name} {event.last_name}</p>
+        <p>Page: {event.event_type === "hidden" ? "Hidden" : "Visible"}</p>
+        <p>Device time: {event.occurred_at} PHT</p>
+        <p>Received by hub: {event.received_at}</p>
+      </article>)}
+    </div>
+
+    <div className="admin-buttons">
+      <AdminButton tone="plain" onClick={onClose}>Close</AdminButton>
+    </div>
+  </section>;
+}
+function RecoveryRequests({ onClose }) {
+  const [reviewing, setReviewing] = React.useState(false);
+  const [confirmation, setConfirmation] = React.useState(null);
+  const [requests, setRequests] = React.useState([]);
+  const [loading, setLoading] = React.useState(true);
+  const [error, setError] = React.useState("");
+
+  React.useEffect(() => {
+    let active = true;
+
+    async function loadRequests() {
+      try {
+        const response = await fetch("/api/assessments/recovery-requests", {
+          cache: "no-store",
+        });
+
+        const data = await response.json();
+
+        if (!response.ok || !Array.isArray(data.requests)) {
+          throw new Error(data.error || "Could not load recovery requests.");
+        }
+
+        if (active) setRequests(data.requests);
+      } catch (error) {
+        if (active) setError(error.message || "Could not connect to the hub.");
+      } finally {
+        if (active) setLoading(false);
+      }
+    }
+
+    loadRequests();
+    return () => { active = false; };
+  }, []);
+
+  const displayAnswer = answer => {
+    if (answer === null || answer === undefined) return "No saved answer";
+    return Array.isArray(answer) ? answer.join(", ") : String(answer);
+  };
+  async function rejectRequest(requestId) {
+  if (reviewing) return;
+
+
+
+  setReviewing(true);
+  setError("");
+
+  try {
+    const response = await fetch("/api/assessments/reject-recovery", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        request_id: requestId,
+        note: "",
+      }),
+    });
+
+    const data = await response.json();
+
+    if (!response.ok) {
+      throw new Error(data.error || "Could not reject the request.");
+    }
+
+    setRequests(items => items.filter(item => item.id !== requestId));
+  } catch (error) {
+    setError(error.message || "Could not connect to the hub.");
+  } finally {
+    setReviewing(false);
+  }
+}
+async function acceptRequest(requestId) {
+  if (reviewing) return;
+
+
+
+  setReviewing(true);
+  setError("");
+
+  try {
+    const response = await fetch("/api/assessments/accept-recovery", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        request_id: requestId,
+        note: "",
+      }),
+    });
+
+    const data = await response.json();
+
+    if (!response.ok) {
+      throw new Error(data.error || "Could not accept the request.");
+    }
+
+    setRequests(items => items.filter(item => item.id !== requestId));
+  } catch (error) {
+    setError(error.message || "Could not connect to the hub.");
+  } finally {
+    setReviewing(false);
+  }
+}
+  return <section className="spec-form">
+    <h2 id="admin-dialog-title">Answer recovery requests</h2>
+
+    {loading && <p>Loading requests...</p>}
+    {error && <p role="alert">{error}</p>}
+    {!loading && !error && requests.length === 0 && <p>No pending requests.</p>}
+
+    {requests.map(request => {
+      const studentName = [
+        request.first_name,
+        request.middle_name,
+        request.last_name,
+        request.name_suffix,
+      ].filter(Boolean).join(" ");
+
+      return <div className="admin-inset" key={request.id}>
+        <h3>{request.assessment_title}</h3>
+        <p>{request.subject} · {request.section}</p>
+        <p>Student: {studentName || "Student"}</p>
+        <p>Requested: {request.requested_at} PHT</p>
+
+        {request.answers.map(answer => <div key={answer.question_id}>
+          <strong>{answer.question_text}</strong>
+          <p>Saved on hub: {displayAnswer(answer.saved_response)}</p>
+          <p>Recovered from device: {displayAnswer(answer.recovered_response)}</p>
+        </div>)}
+        <AdminButton
+  tone="primary"
+  disabled={reviewing}
+  onClick={() => setConfirmation({ action: "accept", requestId: request.id })}
+>
+  Accept and regrade
+</AdminButton>
+        <AdminButton
+  tone="plain"
+  disabled={reviewing}
+  onClick={() => setConfirmation({ action: "reject", requestId: request.id })}
+>
+  Reject request
+</AdminButton>
+{confirmation?.requestId === request.id && <div className="admin-inset">
+  <h3>
+    {confirmation.action === "accept"
+      ? "Accept recovered answers?"
+      : "Reject recovery request?"}
+  </h3>
+
+  <p>
+    {confirmation.action === "accept"
+      ? "The recovered answers will be applied and the score recalculated. An in-progress attempt will also be submitted."
+      : "The recovered answers will not be applied. The answers already on the hub will stay unchanged."}
+  </p>
+
+  <div className="admin-buttons">
+    <AdminButton
+      tone="plain"
+      disabled={reviewing}
+      onClick={() => setConfirmation(null)}
+    >
+      Cancel
+    </AdminButton>
+
+    <AdminButton
+      tone="primary"
+      disabled={reviewing}
+      onClick={() => {
+        if (confirmation.action === "accept") {
+          acceptRequest(request.id);
+        } else {
+          rejectRequest(request.id);
+        }
+      }}
+    >
+      {reviewing
+        ? "Processing..."
+        : confirmation.action === "accept"
+          ? "Confirm accept"
+          : "Confirm reject"}
+    </AdminButton>
+  </div>
+</div>}
+      </div>;
+    })}
+
+    <p>Review the saved and recovered answers before making a decision.</p>
+
+    <div className="admin-buttons">
+      <AdminButton tone="plain" onClick={onClose}>Close</AdminButton>
+    </div>
+  </section>;
+}
+
+function AdminAdvisoryClass({ demo, initialSectionId = "" }) {
+  const [sections, setSections] = React.useState([]);
+  const [sectionId, setSectionId] = React.useState(initialSectionId);
+  const [roster, setRoster] = React.useState({
+    section: null,
+    students: [],
+  });
+  const [loading, setLoading] = React.useState(!demo);
+  const [ready, setReady] = React.useState(false);
+  const [busy, setBusy] = React.useState(false);
+  const [error, setError] = React.useState("");
+  const [status, setStatus] = React.useState("");
+  const [reload, setReload] = React.useState(0);
+  const [confirmation, setConfirmation] = React.useState(null);
+  const submitting = React.useRef(false);
+
+  React.useEffect(() => {
+    if (demo) return;
+
+    const controller = new AbortController();
+    let active = true;
+
+    async function load() {
+      setLoading(true);
+      setReady(false);
+      setError("");
+      setRoster({ section: null, students: [] });
+
+      try {
+        const response = await fetch(
+          "/api/advisory/classes" +
+            (sectionId
+              ? "?section_id=" + encodeURIComponent(sectionId)
+              : ""),
+          { cache: "no-store", signal: controller.signal }
+        );
+        const result = await response.json();
+
+        if (!response.ok) {
+          throw new Error(result.error || "Could not load advisory classes.");
+        }
+
+        if (
+          !Array.isArray(result.sections) ||
+          !Array.isArray(result.students)
+        ) {
+          throw new Error("The server returned an invalid advisory roster.");
+        }
+
+        if (!active) return;
+
+        setSections(result.sections);
+
+        if (!sectionId && result.sections.length) {
+          setSectionId(result.sections[0].id);
+          return;
+        }
+
+        const section = result.sections.find(
+          item => item.id === sectionId
+        ) || null;
+
+        setRoster({ section, students: result.students });
+        setReady(true);
+      } catch (error) {
+        if (active) {
+          setError(error.message || "Could not connect to the server.");
+        }
+      } finally {
+        if (active) setLoading(false);
+      }
+    }
+
+    load();
+
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [demo, sectionId, reload]);
+
+  const pending = roster.students.filter(
+    student => student.verification_status === "Pending"
+  );
+
+  function review(students) {
+    if (!ready || !roster.section || !students.length) return;
+
+    setError("");
+    setStatus("");
+    setConfirmation({
+      section_id: roster.section.id,
+      expected_assignment_version: roster.section.assignment_version,
+      sectionName: roster.section.name,
+      label: students.length === 1
+        ? students[0].name || students[0].email
+        : `${students.length} students`,
+      students: students.map(student => ({
+        id: student.id,
+        membership_version: student.membership_version,
+      })),
+    });
+  }
+
+  async function approve() {
+    if (!confirmation || submitting.current) return;
+
+    const reviewed = confirmation;
+    submitting.current = true;
+    setBusy(true);
+    setError("");
+    setStatus("");
+
+    try {
+      const response = await fetch("/api/advisory/approve", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          section_id: reviewed.section_id,
+          expected_assignment_version:
+            reviewed.expected_assignment_version,
+          students: reviewed.students,
+        }),
+      });
+      const result = await response.json();
+
+      if (!response.ok) {
+        if (response.status === 409) {
+          setConfirmation(null);
+          setReady(false);
+        }
+        throw new Error(result.error || "Could not approve students.");
+      }
+
+      if (
+        result.section_id !== reviewed.section_id ||
+        !Array.isArray(result.approved_student_ids)
+      ) {
+        throw new Error("Reload the roster to check the approval result.");
+      }
+
+      setStatus(
+        result.message +
+        (result.already_verified_count
+          ? ` ${result.already_verified_count} already verified.`
+          : "")
+      );
+      setConfirmation(null);
+      setReady(false);
+      setReload(value => value + 1);
+    } catch (error) {
+      setError(error.message || "Could not connect to the server.");
+    } finally {
+      submitting.current = false;
+      setBusy(false);
+    }
+  }
+
+  if (demo) {
+    return (
+      <AdminCard>
+        <h2>Advisory Class</h2>
+        <p>Sign in as an assigned Class Adviser to review students.</p>
+      </AdminCard>
+    );
+  }
+
+  return (
+    <AdminCard>
+      <h2>Advisory Class</h2>
+      <p>
+        Cross-check these signups against your official class record.
+        Approve only students who belong to your advisory section.
+      </p>
+
+      {status && <p role="status">{status}</p>}
+      {error && <p className="assessment-error" role="alert">{error}</p>}
+      {loading && <p role="status">Loading advisory roster...</p>}
+
+      <AdminField label="Advisory section">
+        <select
+          value={sectionId}
+          disabled={loading || busy || !!confirmation}
+          onChange={event => {
+            setReady(false);
+            setStatus("");
+            setSectionId(event.target.value);
+          }}
+        >
+          <option value="">Choose advisory section</option>
+          {sections.map(section => (
+            <option key={section.id} value={section.id}>
+              {section.grade} · {section.strand} · {section.name}
+            </option>
+          ))}
+        </select>
+      </AdminField>
+
+      <div className="admin-buttons">
+        <AdminButton
+          tone="plain"
+          disabled={loading || busy || !!confirmation}
+          onClick={() => {
+            setReady(false);
+            setSectionId("");
+            setReload(value => value + 1);
+          }}
+        >
+          Reload advisory classes
+        </AdminButton>
+        <AdminButton
+          tone="primary"
+          disabled={
+            loading || busy || !ready ||
+            !!confirmation || !pending.length
+          }
+          onClick={() => review(pending)}
+        >
+          Approve All
+        </AdminButton>
+      </div>
+
+      {confirmation && (
+        <section className="spec-form" aria-labelledby="advisory-confirm-title">
+          <h3 id="advisory-confirm-title">Confirm section verification</h3>
+          <p>
+            Approve <strong>{confirmation.label}</strong> for{" "}
+            <strong>{confirmation.sectionName}</strong>?
+          </p>
+          <p>
+            Confirm that you checked the official class record.
+            Approve All applies only to the pending students in this
+            reviewed roster.
+          </p>
+          <div className="admin-buttons">
+            <AdminButton
+              tone="plain"
+              disabled={busy}
+              onClick={() => setConfirmation(null)}
+            >
+              Cancel
+            </AdminButton>
+            <AdminButton
+              tone="primary"
+              disabled={busy}
+              onClick={approve}
+            >
+              {busy ? "Approving..." : "Confirm approval"}
+            </AdminButton>
+          </div>
+        </section>
+      )}
+
+      {!loading && ready && (
+        <>
+          {!sections.length ? (
+            <p>You have no active advisory section assigned.</p>
+          ) : roster.section ? (
+            <>
+              <p role="status">
+                {roster.students.length} students · {pending.length} pending
+              </p>
+              <SpecTable
+                headers={["Name", "Email", "Strand", "Status"]}
+                rows={roster.students.map(student => [
+                  student.id,
+                  student.name || student.email,
+                  student.email,
+                  student.strand,
+                  <div>
+                    <span className="admin-pill">
+                      {student.verification_status === "Verified"
+                        ? "Verified Section Student"
+                        : "Pending verification"}
+                    </span>
+                    {student.verification_status === "Pending" && (
+                      <AdminButton
+                        tone="primary"
+                        disabled={busy || !!confirmation}
+                        onClick={() => review([student])}
+                      >
+                        Approve
+                      </AdminButton>
+                    )}
+                  </div>,
+                ])}
+                empty="No student signups for this section yet."
+              />
+            </>
+          ) : null}
+        </>
+      )}
+    </AdminCard>
+  );
+}
+
+function AdminClassManager({
+  catalog,
+  demo,
+  ownsClass,
+  onCreate,
+  onOpen,
+  onUpdated,
+}) {
+  const [view, setView] = React.useState("Active");
+  const [target, setTarget] = React.useState(null);
+  const [busy, setBusy] = React.useState(false);
+  const [error, setError] = React.useState("");
+  const [status, setStatus] = React.useState("");
+  const submitting = React.useRef(false);
+  const confirmationHeading = React.useRef(null);
+
+  React.useEffect(() => {
+    if (target) confirmationHeading.current?.focus();
+  }, [target]);
+
+  const owned = catalog
+    .map((entry, index) => ({ entry, index }))
+    .filter(({ entry, index }) =>
+      !entry[5]?.purged &&
+      ownsClass(index) &&
+      (demo || Boolean(entry[5]?.id))
+    );
+
+  const active = owned.filter(
+    ({ entry }) => !entry[5]?.archivedAt
+  );
+  const deleted = owned.filter(
+    ({ entry }) => Boolean(entry[5]?.archivedAt)
+  );
+  const visible = view === "Deleted" ? deleted : active;
+
+  function askForChange(entry) {
+    if (demo || !entry[5]?.id || submitting.current) return;
+
+    const archived = Boolean(entry[5].archivedAt);
+
+    setError("");
+    setStatus("");
+    setTarget({
+      classId: entry[5].id,
+      action: archived ? "restore" : "archive",
+      expectedArchived: archived,
+      label: classTitle(entry),
+    });
+  }
+
+  async function confirmChange() {
+    if (!target || submitting.current) return;
+
+    const selected = target;
+
+    submitting.current = true;
+    setBusy(true);
+    setError("");
+    setStatus("");
+
+    try {
+      const response = await fetch("/api/classes/archive", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          class_id: selected.classId,
+          action: selected.action,
+          expected_archived: selected.expectedArchived,
+        }),
+      });
+
+      const result = await response.json();
+
+      if (!response.ok) {
+        if (response.status === 409) setTarget(null);
+        throw new Error(result.error || "Could not update the class.");
+      }
+
+      const validTimestamp = selected.action === "archive"
+        ? typeof result.archived_at_ms === "number" &&
+          Number.isFinite(result.archived_at_ms) &&
+          result.archived_at_ms > 0
+        : result.archived_at_ms === null;
+
+      if (
+        result.class_id !== selected.classId ||
+        result.action !== selected.action ||
+        !validTimestamp
+      ) {
+        throw new Error(
+          "Reload the class list to check the saved class status."
+        );
+      }
+
+      onUpdated(result);
+      setTarget(null);
+      setStatus(selected.label + ": " + result.message);
+    } catch (error) {
+      setError(error.message || "Could not connect to the server.");
+    } finally {
+      submitting.current = false;
+      setBusy(false);
+    }
+  }
+
+  return (
+    <>
+      <div className="admin-buttons">
+        <AdminButton
+          tone="primary"
+          disabled={busy || !!target}
+          onClick={onCreate}
+        >
+          Create class
+        </AdminButton>
+
+        <AdminButton
+          tone={view === "Active" ? "primary" : "plain"}
+          aria-pressed={view === "Active"}
+          disabled={busy || !!target}
+          onClick={() => setView("Active")}
+        >
+          Active ({active.length})
+        </AdminButton>
+
+        <AdminButton
+          tone={view === "Deleted" ? "primary" : "plain"}
+          aria-pressed={view === "Deleted"}
+          disabled={busy || !!target}
+          onClick={() => setView("Deleted")}
+        >
+          Deleted ({deleted.length})
+        </AdminButton>
+
+        <AdminButton
+          tone="plain"
+          disabled={busy}
+          onClick={() => window.location.reload()}
+        >
+          Reload classes
+        </AdminButton>
+      </div>
+
+      {demo && (
+        <p>Sign in as a teacher to delete or restore saved classes.</p>
+      )}
+
+      {status && <p role="status">{status}</p>}
+      {error && (
+        <p className="assessment-error" role="alert">{error}</p>
+      )}
+
+      {target && (
+        <AdminCard>
+          <h2
+            id="class-state-confirm-title"
+            ref={confirmationHeading}
+            tabIndex={-1}
+          >
+            {target.action === "archive"
+              ? "Delete class?"
+              : "Restore class?"}
+          </h2>
+
+          <p><strong>{target.label}</strong></p>
+
+          <p>
+            {target.action === "archive"
+              ? "This class will move to Deleted. Student enrollments, modules, assessments, answers, and grades will be preserved."
+              : "This class will return to Active with its existing records."}
+          </p>
+
+          <div className="admin-buttons">
+            <AdminButton
+              tone="plain"
+              disabled={busy}
+              onClick={() => setTarget(null)}
+            >
+              Cancel
+            </AdminButton>
+            <AdminButton
+              tone={target.action === "archive" ? "danger" : "primary"}
+              disabled={busy}
+              onClick={confirmChange}
+            >
+              {busy
+                ? "Saving..."
+                : target.action === "archive"
+                  ? "Delete class"
+                  : "Restore class"}
+            </AdminButton>
+          </div>
+        </AdminCard>
+      )}
+
+      <div className="admin-grid admin-classes">
+        {visible.map(({ entry, index }) => (
+          <AdminCard
+            key={entry[5]?.id || entry[3]}
+            className="admin-class"
+          >
+            <span className="admin-avatar">{entry[0]}</span>
+            <div>
+              <small>
+                {entry[5].grade} · {normalizeStrand(entry[5].strand)}
+                {" · "}{entry[2]}
+              </small>
+
+              <h2>{entry[1]}</h2>
+
+              {entry[5].description && <p>{entry[5].description}</p>}
+
+              {classSchedule(entry[5]).map(({ day, start, end }) => (
+                <p key={day + start}>
+                  {day} · {start}–{end} PHT
+                </p>
+              ))}
+
+              <p>{entry[4]} enrolled students</p>
+              <p>Class code {entry[3]}</p>
+
+              <div className="admin-buttons">
+                {view === "Active" && (
+                  <AdminButton
+                    tone="plain"
+                    disabled={busy || !!target}
+                    onClick={() => onOpen(index)}
+                  >
+                    Open class
+                  </AdminButton>
+                )}
+
+                <AdminButton
+                  tone={view === "Deleted" ? "primary" : "danger"}
+                  disabled={demo || busy || !!target}
+                  onClick={() => askForChange(entry)}
+                >
+                  {view === "Deleted" ? "Restore" : "Delete"}
+                </AdminButton>
+              </div>
+            </div>
+          </AdminCard>
+        ))}
+      </div>
+
+      {!visible.length && (
+        <AdminCard>
+          {view === "Deleted"
+            ? "No deleted classes."
+            : "No active classes."}
+        </AdminCard>
+      )}
+    </>
+  );
+}
 
 function AdminPortal({demo,hub,sync,onSyncPending,onRequestLogout,catalog,setCatalog,assessments,setAssessments,materials,setMaterials,results,accounts,memberships,accessCodes,clock,inProgress,issue,log,issueCode,account,email,verifyActor,updateAccount,
-  sendExemptionToken,exemptionRequests,reports,attemptLocks,unlockAssessment,notificationHistory,tabActivity,reviewTabEvent}) {
+  sendExemptionToken,exemptionRequests,setExemptionRequests,reports,attemptLocks,unlockAssessment,notificationHistory,tabActivity,reviewTabEvent}) {
+      const [advisoryAnnouncements, setAdvisoryAnnouncements] =
+    React.useState([]);
+  const [advisoryAnnouncementError, setAdvisoryAnnouncementError] =
+    React.useState("");
+  const [advisoryRequestedSection, setAdvisoryRequestedSection] =
+    React.useState("");
+
+  React.useEffect(() => {
+    setAdvisoryAnnouncements([]);
+    setAdvisoryAnnouncementError("");
+
+    if (demo || !email) return;
+
+    let active = true;
+    let checking = false;
+    const controller = new AbortController();
+
+    async function refreshAdvisoryAnnouncements() {
+      if (checking) return;
+      checking = true;
+
+      try {
+        const response = await fetch("/api/advisory/classes", {
+          cache: "no-store",
+          signal: controller.signal,
+        });
+        const result = await response.json();
+
+        if (!response.ok || !Array.isArray(result.sections)) {
+          throw new Error(
+            result.error || "Could not load advisory announcements."
+          );
+        }
+
+        if (active) {
+          setAdvisoryAnnouncements(result.sections);
+          setAdvisoryAnnouncementError("");
+        }
+      } catch (error) {
+        if (active && error.name !== "AbortError") {
+          setAdvisoryAnnouncements([]);
+          setAdvisoryAnnouncementError(
+            "Could not refresh Advisory Class announcements."
+          );
+        }
+      } finally {
+        checking = false;
+      }
+    }
+
+    function refreshWhenVisible() {
+      if (!document.hidden) refreshAdvisoryAnnouncements();
+    }
+
+    refreshAdvisoryAnnouncements();
+
+    const timer = setInterval(refreshAdvisoryAnnouncements, 10000);
+    window.addEventListener("focus", refreshWhenVisible);
+
+    return () => {
+      active = false;
+      controller.abort();
+      clearInterval(timer);
+      window.removeEventListener("focus", refreshWhenVisible);
+    };
+  }, [demo, email]);
   const [page,setPage] = React.useState("Home");
   const [subject,setSubject] = React.useState(0);
   const [query,setQuery] = React.useState("");
+    const [savedRosters, setSavedRosters] = React.useState({});
+  const [rosterError, setRosterError] = React.useState("");
+  const [monitorData, setMonitorData] = React.useState(null);
+const [monitorError, setMonitorError] = React.useState("");
+const [lockNotifications, setLockNotifications] = React.useState([]);
+const [lockNotificationError, setLockNotificationError] = React.useState("");
+
+React.useEffect(() => {
+  if (demo || !email) return;
+
+  let active = true;
+  let loading = false;
+
+  setLockNotifications([]);
+  setLockNotificationError("");
+
+  async function loadLockNotifications() {
+    if (loading) return;
+    loading = true;
+
+    try {
+      const response = await fetch(
+        "/api/assessments/lock-notifications",
+        { cache: "no-store" }
+      );
+
+      const data = await response.json();
+
+      if (!response.ok || !Array.isArray(data.notifications)) {
+        throw new Error(data.error || "Could not load lock notifications.");
+      }
+
+      if (active) {
+        setLockNotifications(data.notifications);
+        setLockNotificationError("");
+      }
+    } catch (error) {
+      if (active) {
+        setLockNotificationError(
+          error.message || "Could not load lock notifications."
+        );
+      }
+    } finally {
+      loading = false;
+    }
+  }
+
+  loadLockNotifications();
+  const timer = setInterval(loadLockNotifications, 10000);
+
+  return () => {
+    active = false;
+    clearInterval(timer);
+  };
+}, [demo, email]);
+const [unlockingAttempt, setUnlockingAttempt] = React.useState(null);
+const [monitorRefresh, setMonitorRefresh] = React.useState(0);
+const [monitorClassOverride, setMonitorClassOverride] = React.useState(null);
+const [releasingScores, setReleasingScores] = React.useState(false);
+const [releaseError, setReleaseError] = React.useState("");
+const [savedRecords, setSavedRecords] = React.useState([]);
+const [recordsLoading, setRecordsLoading] = React.useState(true);
+const [recordsError, setRecordsError] = React.useState("");
+
+React.useEffect(() => {
+  if (demo || page !== "Records") return;
+
+  let active = true;
+  let loading = false;
+
+  setSavedRecords([]);
+  setRecordsLoading(true);
+  setRecordsError("");
+
+  async function loadRecords() {
+    if (loading) return;
+    loading = true;
+
+    try {
+      const response = await fetch("/api/assessments/records", {
+        cache: "no-store",
+      });
+
+      const data = await response.json();
+
+      if (!response.ok || !Array.isArray(data.records)) {
+        throw new Error(data.error || "Could not load assessment records.");
+      }
+
+      if (active) {
+        setSavedRecords(data.records);
+        setRecordsError("");
+      }
+    } catch (error) {
+      if (active) {
+        setRecordsError(error.message || "Could not load assessment records.");
+      }
+    } finally {
+      loading = false;
+      if (active) setRecordsLoading(false);
+    }
+  }
+
+  loadRecords();
+  const timer = setInterval(loadRecords, 10000);
+
+  return () => {
+    active = false;
+    clearInterval(timer);
+  };
+}, [demo, page, email]);
+
+  const selectedClassId = catalog[subject]?.[5]?.id;
+
+  React.useEffect(() => {
+    if (demo || !selectedClassId || page !== "Students") return;
+
+    let active = true;
+    setRosterError("");
+
+    async function loadRoster() {
+      try {
+        const response = await fetch(
+          "/api/classes/students?class_id=" + encodeURIComponent(selectedClassId),
+          { cache: "no-store" }
+        );
+
+        const data = await response.json();
+
+        if (!response.ok || !Array.isArray(data.students)) {
+          throw new Error(data.error || "Could not load students.");
+        }
+
+        if (!active) return;
+
+        const students = data.students.map(student => {
+          const name = [
+            student.first_name,
+            student.middle_name,
+            student.last_name,
+            student.name_suffix,
+          ].filter(Boolean).join(" ") || student.email;
+
+          return {
+            name,
+            initials: name.split(/\s+/).slice(0, 2)
+              .map(part => part[0]).join("").toUpperCase(),
+            number: student.email,
+            email: student.email,
+            studentId: student.id,
+            enrollmentId: student.enrollment_id,
+          };
+        });
+
+        setSavedRosters(previous => ({
+          ...previous,
+          [selectedClassId]: students,
+        }));
+      } catch (error) {
+        if (active) {
+          setRosterError(error.message || "Could not load students.");
+        }
+      }
+    }
+
+    loadRoster();
+
+    return () => {
+      active = false;
+    };
+  }, [selectedClassId, page, demo]);
   const [dialog,setDialog] = React.useState(null);
   const [status,setStatus] = React.useState("");
   const [unlocked,setUnlocked] = React.useState([]);
@@ -295,33 +2009,162 @@ function AdminPortal({demo,hub,sync,onSyncPending,onRequestLogout,catalog,setCat
     [{grade:entry[5].grade,strand:normalizeStrand(entry[5].strand),section:entry[2],subject:String(index),entry}] : []);
   const recordOptions=index=>recordClasses.filter(row=>recordFields.slice(0,index).every(name=>!recordFilters[name] || row[name]===recordFilters[name]));
   const recordSubjects=new Set(recordOptions(4).map(row=>Number(row.subject)));
-  const recordAssessments=assessments.filter(item=>item.state==="Published" && item.id && recordSubjects.has(item.subject));
+const recordAssessments = assessments.filter(item => {
+  const targets = Array.isArray(item.targets)
+    ? item.targets
+    : [item.subject];
+
+  return item.state === "Published" &&
+    item.id &&
+    targets.some(index => recordSubjects.has(index));
+});
   const recordedAssessment=recordAssessments.find(item=>item.id===recordFilters.assessment);
   const assessmentName=recordedAssessment?.title || "All assessments";
-  const records=recordAssessments.filter(item=>!recordFilters.assessment || recordedAssessment===item).flatMap(item=>
-    Object.entries(results).flatMap(([student,items])=>{
-      const result=items[item.id];
-      if(!result)return [];
-      const entry=catalog[item.subject];
-      const sampleName=demo ? demoClassStudents.find(person=>person.number===student)?.name : undefined;
-      return [{id:item.id+"-"+student,name:accounts[student]?.name || sampleName || (demo && student==="demo" ? demoStudent.name : student),
-        entry,title:item.title,score:result.score+"/"+result.total,state:result.expired ? "Timed out" : "Submitted"}];
-    }));
+const demoRecords = recordAssessments
+  .filter(item => !recordFilters.assessment || recordedAssessment === item)
+  .flatMap(item => Object.entries(results).flatMap(([student, items]) => {
+    const result = items[item.id];
+    if (!result) return [];
+
+    const entry = catalog[item.subject];
+    const sampleName = demoClassStudents.find(
+      person => person.number === student
+    )?.name;
+
+    return [{
+      id: item.id + "-" + student,
+      name: accounts[student]?.name || sampleName ||
+        (student === "demo" ? demoStudent.name : student),
+      entry,
+      title: item.title,
+      score: result.score + "/" + result.total,
+      state: result.expired ? "Timed out" : "Submitted",
+    }];
+  }));
+
+const records = demo
+  ? demoRecords
+  : recordsLoading || recordsError
+    ? []
+    : savedRecords.flatMap(record => {
+        const classIndex = catalog.findIndex(
+          entry => entry[5]?.id === record.class_id
+        );
+
+        if (classIndex < 0 || !recordSubjects.has(classIndex)) return [];
+
+        if (recordFilters.assessment &&
+            record.assessment_id !== recordFilters.assessment) {
+          return [];
+        }
+
+        return [{
+          id: record.attempt_id,
+          name: [record.first_name, record.last_name]
+            .filter(Boolean).join(" ") || record.email,
+          entry: catalog[classIndex],
+          title: record.assessment_title,
+          score: record.score + "/" + record.total_points,
+          state: "Submitted",
+        }];
+      });
   const ownsClass=index=>isClassFaculty(catalog[index]?.[5],email,facultyName,demo);
   const tabAssessments=assessments.filter(item=>item.state==="Published" && ownsClass(item.subject) &&
     ["Active","Archived"].includes(classLifecycle(catalog[item.subject],clock)));
   const liveAssessments=assessments.filter(item=>item.state==="Published" && classLifecycle(catalog[item.subject],clock)==="Active" &&
     clock>=scheduleTime(item.start) && clock<assessmentClosing(item));
-  const monitorAssessment=page==="Tab Switching" ? tabAssessments.find(item=>item.id===monitorId) || tabAssessments[0] :
-    (page==="Home" ? null : assessments.find(item=>item.id===monitorId)) || liveAssessments[0];
+const baseMonitorAssessment = page === "Tab Switching"
+  ? tabAssessments.find(item => item.id === monitorId) || tabAssessments[0]
+  : (page === "Home" ? null :
+      assessments.find(item => item.id === monitorId)) || liveAssessments[0];
+
+const overrideClassIndex = catalog.findIndex(
+  entry => entry[5]?.id === monitorClassOverride
+);
+
+const monitorTargets = baseMonitorAssessment?.targets ??
+  [baseMonitorAssessment?.subject];
+
+const monitorAssessment =
+  baseMonitorAssessment &&
+  page === "Exam Monitor" &&
+  overrideClassIndex >= 0 &&
+  monitorTargets.includes(overrideClassIndex)
+    ? { ...baseMonitorAssessment, subject: overrideClassIndex }
+    : baseMonitorAssessment;
+    const monitorClassId = monitorAssessment
+  ? catalog[monitorAssessment.subject]?.[5]?.id
+  : null;
+
+React.useEffect(() => {
+  if (demo || page !== "Exam Monitor" ||
+      !monitorAssessment?.id || !monitorClassId) {
+    return;
+  }
+
+  let active = true;
+  let loading = false;
+
+  const assessmentId = monitorAssessment.id;
+  const classId = monitorClassId;
+
+  setMonitorData(null);
+  setMonitorError("");
+
+  async function loadMonitor() {
+    if (loading) return;
+    loading = true;
+
+    try {
+      const params = new URLSearchParams({
+        assessment_id: assessmentId,
+        class_id: classId,
+      });
+
+      const response = await fetch(
+        "/api/assessments/monitor?" + params.toString(),
+        { cache: "no-store" }
+      );
+
+      const data = await response.json();
+
+      if (!response.ok || !Array.isArray(data.students)) {
+        throw new Error(data.error || "Could not load assessment progress.");
+      }
+
+      if (active) {
+        setMonitorData({ assessmentId, classId, students: data.students });
+        setMonitorError("");
+      }
+    } catch (error) {
+      if (active) {
+        setMonitorError(error.message || "Could not load assessment progress.");
+      }
+    } finally {
+      loading = false;
+    }
+  }
+
+  loadMonitor();
+  const timer = setInterval(loadMonitor, 10000);
+
+  return () => {
+    active = false;
+    clearInterval(timer);
+  };
+}, [demo, page, monitorAssessment?.id, monitorClassId, monitorRefresh]);
   const activeCode=Object.values(accessCodes).find(code=>code.kind==="pin" && clock>=code.start && clock<code.end && classLifecycle(catalog[code.subject],clock)==="Active");
   const sessionClass=catalog[liveAssessments[0]?.subject ?? activeCode?.subject];
   const monitorStatus=monitorAssessment && (liveAssessments.includes(monitorAssessment) ? "Active" :
     clock>=assessmentClosing(monitorAssessment) ? "Closed" : "Scheduled");
   const examTitle=monitorAssessment ? monitorAssessment.title+" · "+monitorStatus : "Assessment monitor";
   const trimmedTitle = materialTitle.trim();
-  const currentMaterial = materials.find(item=>item.title===preview?.title && item.subject===preview?.subject);
+  const currentMaterial = materials.find(item =>
+  item.subject === preview?.subject &&
+  (preview?.id ? item.id === preview.id : item.title === preview?.title)
+);
   function rosterFor(index) {
+        if (!demo) return savedRosters[catalog[index]?.[5]?.id] || [];
     return Object.entries(memberships).flatMap(([key,classes])=>{
       const student=accounts[key];
       if(!student || !classes.includes(index) || student.role!=="Student" || student.deletedAt || student.purged)return [];
@@ -335,17 +2178,125 @@ function AdminPortal({demo,hub,sync,onSyncPending,onRequestLogout,catalog,setCat
   }
   const classRoster=classRosterFor(subject);
   const visibleRoster=classRoster.filter(student=>student.name.toLowerCase().includes(query.trim().toLowerCase()));
-  const monitorStudents=monitorAssessment ? classRosterFor(monitorAssessment.subject).map(student=>{
-    const result=results[student.number]?.[monitorAssessment.id];
-    const lock=attemptLocks[student.number]?.[monitorAssessment.id];
-    const locked=(lock && !lock.unlockedAt) || (demo && monitorAssessment.id===demoExamId && student.status==="Locked" && !unlocked.includes(student.number));
-    const inSession=inProgress[monitorAssessment.id]?.includes(student.number) ||
-      (demo && monitorAssessment.id===demoExamId && unlocked.includes(student.number));
-    const state=result ? "Submitted" : locked ? "Locked" : inSession ? "In progress" : lock?.unlockedAt ? "Unlocked" : "Not started";
-    return {...student,status:state,detail:result ? result.score+"/"+result.total : locked ? lock?.reason || student.detail : state};
-  }) : [];
+const demoMonitorStudents = monitorAssessment
+  ? classRosterFor(monitorAssessment.subject).map(student => {
+      const result = results[student.number]?.[monitorAssessment.id];
+      const lock = attemptLocks[student.number]?.[monitorAssessment.id];
+      const locked = (lock && !lock.unlockedAt) ||
+        (demo && monitorAssessment.id === demoExamId &&
+          student.status === "Locked" && !unlocked.includes(student.number));
+      const inSession = inProgress[monitorAssessment.id]?.includes(student.number) ||
+        (demo && monitorAssessment.id === demoExamId &&
+          unlocked.includes(student.number));
+
+      const state = result ? "Submitted" :
+        locked ? "Locked" :
+        inSession ? "In progress" :
+        lock?.unlockedAt ? "Unlocked" : "Not started";
+
+      return {
+        ...student,
+        status: state,
+        detail: result ? result.score + "/" + result.total :
+          locked ? lock?.reason || student.detail : state,
+      };
+    })
+  : [];
+
+const monitorReady = Boolean(
+  monitorData &&
+  monitorData.assessmentId === monitorAssessment?.id &&
+  monitorData.classId === monitorClassId
+);
+
+const monitorStudents = demo
+  ? demoMonitorStudents
+  : monitorReady
+    ? monitorData.students.map(student => {
+        const name = [student.first_name, student.last_name]
+          .filter(Boolean)
+          .join(" ") || student.email;
+
+const state = student.attempt_status === "Submitted"
+  ? "Submitted"
+  : student.attempt_status === "InProgress"
+    ? student.visibility_locked_at
+      ? "Locked"
+      : "In progress"
+    : student.attempt_status === null
+      ? "Not started"
+      : "Unknown";
+
+        return {
+          name,
+          initials: name.split(/\s+/).slice(0, 2)
+            .map(part => part[0]).join("").toUpperCase(),
+          number: student.email,
+          email: student.email,
+attemptId: student.attempt_id,
+lockVersion: Number(student.visibility_lock_version ?? 0),
+hiddenCount: Number(student.visibility_hidden_count ?? 0),
+status: state,
+detail: state === "Locked"
+  ? "Locked after three hidden-page events"
+  : state,
+        };
+      })
+    : [];
   const teacherRequests=exemptionRequests.filter(item=>ownsClass(item.subject));
   const adminUpdates=notificationDetails([
+        ...(!demo ? advisoryAnnouncements.flatMap(section => [
+      {
+        id: "advisory-assignment-" + section.id + "-" +
+          section.assignment_version,
+        category: "Advisory Class",
+        title: "Your Advisory Class: " + section.name,
+        detail: section.grade + " · " + section.strand +
+          ". You are the designated Class Adviser. " +
+          "Start reviewing the class list against your official class record.",
+        label: "Open Advisory Class",
+        advisorySectionId: section.id,
+        when: section.created_at
+          ? Date.parse(section.created_at.replace(" ", "T") + "+08:00")
+          : 0,
+      },
+      ...(section.pending_count > 0 ? [{
+        id: "advisory-review-" + section.id + "-" +
+          section.assignment_version + "-" +
+          section.latest_pending_at + "-" + section.pending_count,
+        category: "Advisory Class",
+        title: "Start reviewing the class list: " + section.name,
+        detail: section.pending_count +
+          " student(s) are waiting for section verification. " +
+          "Cross-check their names and emails before approving.",
+        label: "Review pending students",
+        advisorySectionId: section.id,
+        when: section.latest_pending_at
+          ? Date.parse(
+              section.latest_pending_at.replace(" ", "T") + "+08:00"
+            )
+          : 0,
+      }] : []),
+    ]) : []),
+    ...(!demo ? lockNotifications.map(event => {
+  const studentName = [event.first_name, event.last_name]
+    .filter(Boolean)
+    .join(" ") || "Student";
+
+  return {
+    id: "server-lock-" + event.id,
+    category: "Urgent assessment alert",
+    title: "Attempt was locked: " + studentName,
+    detail: event.assessment_title + " · " +
+      event.subject + " · " + event.section +
+      " · Three hidden-page events recorded",
+    label: "Monitor students",
+    when: Date.parse(event.locked_at.replace(" ", "T") + "+08:00"),
+    assessmentId: event.assessment_id,
+    classId: event.class_id,
+    monitorFilter: "All",
+  };
+}) : []),
     ...assessments.filter(item=>item.state==="Published" && ownsClass(item.subject)).flatMap(item=>{
       const roster=classRosterFor(item.subject);
       const submissions=roster.flatMap(student=>results[student.number]?.[item.id] ? [results[student.number][item.id]] : []);
@@ -382,7 +2333,13 @@ function AdminPortal({demo,hub,sync,onSyncPending,onRequestLogout,catalog,setCat
     ...(sync.failed ? [{id:"failed-sync-"+sync.failed,category:"Synchronization",title:"Sync needs review",
       detail:sync.failed+" failed to sync.",label:"View sync status"}] : [])
   ]);
-  const notifications=useNotificationFeed(adminUpdates,"Admin:"+email,notificationHistory);
+  const notifications = useNotificationFeed(
+  adminUpdates,
+  "Admin:" + email,
+  notificationHistory,
+  !demo && Boolean(email),
+  message => setStatus(message)
+);
 
   React.useEffect(()=>{
     if(dialog && !dialogRef.current.open) dialogRef.current.showModal();
@@ -394,7 +2351,11 @@ function AdminPortal({demo,hub,sync,onSyncPending,onRequestLogout,catalog,setCat
     return ()=>clearTimeout(timer);
   },[status]);
 
-  function go(next) {
+function go(next, classId = null) {
+    if (next === "Advisory Class") {
+    setAdvisoryRequestedSection("");
+  }
+  setMonitorClassOverride(next === "Exam Monitor" ? classId : null);
     if(next==="Upload material") {
       setFiles([]);
       setMaterialTargets([activeClasses.some(item=>item.index===subject) ? subject : null]);
@@ -408,6 +2369,220 @@ function AdminPortal({demo,hub,sync,onSyncPending,onRequestLogout,catalog,setCat
   }
   function open(name,student=null) { setDialog({name,student}); }
   function complete(name,value) { setDialog({name,value}); }
+  const [savedAdminPage, setSavedAdminPage] = React.useState(null);
+const restoredAdminPage = React.useRef(null);
+
+React.useEffect(() => {
+  if (demo || !email) {
+    restoredAdminPage.current = null;
+    setSavedAdminPage(null);
+    return;
+  }
+
+  let active = true;
+  const controller = new AbortController();
+
+  async function loadRows(url, key) {
+    const response = await fetch(url, {
+      cache: "no-store",
+      signal: controller.signal,
+    });
+    const data = await response.json();
+
+    if (!response.ok || !Array.isArray(data[key])) {
+      throw new Error(data.error || "Could not restore the admin page.");
+    }
+
+    return data[key];
+  }
+
+  async function restoreLocation() {
+    let saved = null;
+
+    try {
+      saved = JSON.parse(
+        sessionStorage.getItem("paez-admin-location") || "null"
+      );
+    } catch {
+      saved = null;
+    }
+
+    const allowedPages = [
+      "Home", "Classes", "Students", "Modules", "Assessments",
+    "Records", "Profile", "Notifications", "Advisory Class",
+      "Exam Monitor", "Tab Switching",
+    ];
+
+    const location = {
+      email,
+      page: saved?.email === email && allowedPages.includes(saved.page)
+        ? saved.page
+        : "Home",
+      classId: null,
+      monitorId: null,
+    };
+
+    try {
+      const classPage = adminClassTabs.includes(location.page);
+      const monitorPage = [
+        "Exam Monitor", "Tab Switching",
+      ].includes(location.page);
+
+      if (classPage || monitorPage) {
+        const classes = await loadRows("/api/classes/list", "classes");
+        const matchingClass = classes.find(
+          item => item.id === saved?.classId
+        );
+
+        if (matchingClass) {
+          location.classId = matchingClass.id;
+        } else {
+          location.page = classPage ? "Classes" : "Home";
+        }
+      }
+
+      if (["Exam Monitor", "Tab Switching"].includes(location.page)) {
+        const items = await loadRows(
+          "/api/assessments/list",
+          "assessments"
+        );
+
+        if (items.some(item => item.id === saved?.monitorId)) {
+          location.monitorId = saved.monitorId;
+        } else {
+          location.page = "Home";
+          location.classId = null;
+        }
+      }
+
+      if (active) setSavedAdminPage(location);
+    } catch (error) {
+      if (active && error.name !== "AbortError") {
+        setStatus("Could not restore the previous admin page.");
+        setSavedAdminPage({
+          email,
+          page: "Home",
+          classId: null,
+          monitorId: null,
+        });
+      }
+    }
+  }
+
+  restoreLocation();
+
+  return () => {
+    active = false;
+    controller.abort();
+  };
+}, [demo, email]);
+
+React.useEffect(() => {
+  if (demo || !email || savedAdminPage?.email !== email) return;
+  if (restoredAdminPage.current?.email === email) return;
+
+  let classIndex = -1;
+
+  if (savedAdminPage.classId) {
+    classIndex = catalog.findIndex(
+      entry => entry?.[5]?.id === savedAdminPage.classId
+    );
+
+    // Wait for the main class loader to populate the catalog.
+    if (classIndex === -1) return;
+  }
+
+  if (savedAdminPage.monitorId &&
+      !assessments.some(item => item.id === savedAdminPage.monitorId)) {
+    return;
+  }
+
+  restoredAdminPage.current = {
+    ...savedAdminPage,
+    pending: true,
+  };
+
+  if (classIndex !== -1) setSubject(classIndex);
+
+  if (savedAdminPage.monitorId) {
+    setMonitorId(savedAdminPage.monitorId);
+  }
+
+  setMonitorClassOverride(
+    savedAdminPage.page === "Exam Monitor"
+      ? savedAdminPage.classId
+      : null
+  );
+
+  setPage(savedAdminPage.page);
+}, [demo, email, savedAdminPage, catalog, assessments]);
+
+React.useEffect(() => {
+  if (demo || !email) return;
+
+  const restored = restoredAdminPage.current;
+  if (!restored || restored.email !== email) return;
+
+  const allowedPages = [
+    "Home", "Classes", "Students", "Modules", "Assessments",
+    "Records", "Profile", "Notifications", "Advisory Class",
+    "Exam Monitor", "Tab Switching",
+  ];
+
+  if (!allowedPages.includes(page)) return;
+
+  const monitorPage = ["Exam Monitor", "Tab Switching"].includes(page);
+  const classPage = adminClassTabs.includes(page);
+
+  const classId = monitorPage
+    ? monitorClassId || null
+    : classPage
+      ? catalog[subject]?.[5]?.id || null
+      : null;
+
+  const assessmentId = monitorPage
+    ? monitorAssessment?.id || null
+    : null;
+
+  // Wait for restored state before saving over the previous location.
+  if (restored.pending) {
+    if (page !== restored.page ||
+        classId !== restored.classId ||
+        assessmentId !== restored.monitorId) {
+      return;
+    }
+
+    restored.pending = false;
+  }
+
+  if ((classPage || monitorPage) && !classId) return;
+  if (monitorPage && !assessmentId) return;
+
+  try {
+    sessionStorage.setItem(
+      "paez-admin-location",
+      JSON.stringify({
+        email,
+        page,
+        classId,
+        monitorId: assessmentId,
+      })
+    );
+  } catch (error) {
+    console.error("Could not remember the admin page:", error);
+  }
+}, [
+  demo,
+  email,
+  page,
+  subject,
+  catalog,
+  monitorId,
+  monitorClassOverride,
+  monitorClassId,
+  monitorAssessment,
+  savedAdminPage,
+]);
   function filterRecords(field,value) {
     const index=recordFields.indexOf(field);
     setRecordFilters(previous=>Object.fromEntries(recordFields.map((key,i)=>[key,i<index ? previous[key] : i===index ? value : ""])));
@@ -445,9 +2620,54 @@ function AdminPortal({demo,hub,sync,onSyncPending,onRequestLogout,catalog,setCat
       const headers=await Promise.all(files.map(file=>file.slice(0,5).text()));
       if(headers.some(header=>header!=="%PDF-")) {setStatus("Each attachment must be a valid PDF file.");return;}
     } catch {setStatus("Could not read the selected files.");return;}
-    const published=materialTargets.map(subject=>({title:trimmedTitle,description:fields.get("description").trim(),files,file:files[0],visible:true,subject,postedAt:Date.now()}));
+    let uploadedModuleId = null;
+    if (!demo) {
+  const classIds = materialTargets.map(index => catalog[index]?.[5]?.id);
+
+  if (!classIds.length || classIds.some(id => !id)) {
+    setStatus("Select at least one saved class.");
+    return;
+  }
+
+  const uploadData = new FormData();
+  uploadData.append("title", trimmedTitle);
+  uploadData.append("description", fields.get("description").trim());
+  uploadData.append("class_ids", JSON.stringify(classIds));
+
+  files.forEach(file => {
+    uploadData.append("files[]", file);
+  });
+
+  try {
+    const response = await fetch("/api/modules/upload", {
+      method: "POST",
+      body: uploadData,
+    });
+
+    const result = await response.json();
+
+    if (!response.ok) {
+      setStatus(result.error || "Could not upload the module.");
+      return;
+    }
+    uploadedModuleId = result.module_id;
+  } catch (error) {
+    setStatus("Could not connect to the server to upload the module.");
+    return;
+  }
+}
+  const published = materialTargets.map(subject => ({
+  id: uploadedModuleId,
+  title: trimmedTitle,
+  description: fields.get("description").trim(),
+  files,
+  file: files[0],
+  visible: true,
+  subject,
+  postedAt: Date.now(),
+}));
     const [material]=published;
-    setMaterials(items=>[...published,...items.filter(item=>item.title!==material.title || !materialTargets.includes(item.subject))]);
+    setMaterials(items => [...published, ...items]);
     setPreview(material);
     setSubject(material.subject);
     log("Uploaded material",material.title+" · "+materialTargets.map(index=>classTitle(catalog[index])).join(", "));
@@ -462,8 +2682,52 @@ function AdminPortal({demo,hub,sync,onSyncPending,onRequestLogout,catalog,setCat
     return item.state==="Draft" || (ownsClass(item.subject) && clock<scheduleTime(item.start) && !inProgress[item.id]?.length &&
       !Object.values(results).some(entries=>entries[item.id]) && !Object.values(attemptLocks).some(entries=>entries[item.id]?.draft));
   }
-  function storeAssessment(draft,publish) {
+  async function storeAssessment(draft,publish) {
     const {targets,...fields}=draft;
+    if (!demo) {
+
+  const classIds = targets.map(index => catalog[index]?.[5]?.id);
+
+  if (!classIds.length || classIds.some(id => !id)) {
+    setStatus("Select at least one saved class.");
+    return;
+  }
+
+  try {
+    const response = await fetch("/api/assessments/save-draft", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        ...draft,
+        class_ids: classIds,
+      }),
+    });
+
+    const result = await response.json();
+
+    if (!response.ok) {
+      setStatus(result.error || "Could not save the draft.");
+      return;
+    }
+    if (publish) {
+  const publishResponse = await fetch("/api/assessments/publish", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ id: draft.id }),
+  });
+
+  const publishResult = await publishResponse.json();
+
+  if (!publishResponse.ok) {
+    setStatus(publishResult.error || "Could not publish the assessment.");
+    return;
+  }
+}
+  } catch (error) {
+    setStatus("Could not connect to the server.");
+    return;
+  }
+}
     if(editingAssessment?.state==="Published" && !canEditAssessment(editingAssessment)){
       go("Assessments");
       setStatus("This assessment has started. Its settings can no longer be changed.");
@@ -477,7 +2741,13 @@ function AdminPortal({demo,hub,sync,onSyncPending,onRequestLogout,catalog,setCat
       state:publish ? "Published" : "Draft",
       ...(publish ? {publishedAt:editingAssessment?.publishedAt || Date.now()} : {})
     };
-    const saved=publish ? targets.map((subject,index)=>({...assessment,subject,id:index===0 ? assessment.id : crypto.randomUUID()})) : [assessment];
+    const saved = publish
+  ? targets.map((subject, index) => ({
+      ...assessment,
+      subject,
+      id: demo && index > 0 ? crypto.randomUUID() : assessment.id,
+    }))
+  : [assessment];
     setAssessments(items=>{
       const remaining=items.filter(item=>item.id!==assessment.id && item!==editingAssessment);
       return [...remaining,...saved];
@@ -497,17 +2767,91 @@ function AdminPortal({demo,hub,sync,onSyncPending,onRequestLogout,catalog,setCat
     setRecordFilters({...emptyRecordFilters,assessment:id});
     go("Records");
   }
-  function canRelease(item) {
-    return item?.scoreRelease==="manual" && ownsClass(item.subject) && !item.releasedAt && Object.values(results).some(entries=>entries[item.id]);
-  }
-  function releaseScores(item) {
-    if(!canRelease(item))return;
-    const releasedAt=Date.now();
-    setAssessments(items=>items.map(current=>current.id===item.id ? {...current,releasedAt} : current));
-    log("Released assessment scores",item.title);
+function canRelease(item) {
+  return item?.scoreRelease === "manual" &&
+    ownsClass(item.subject) &&
+    !item.releasedAt &&
+    (!demo || Object.values(results).some(entries => entries[item.id]));
+}
+async function releaseScores(item) {
+  if (!canRelease(item) || releasingScores) return;
+
+  setReleasingScores(true);
+  setReleaseError("");
+
+  try {
+    let releasedAt = Date.now();
+
+    if (!demo) {
+      const response = await fetch("/api/assessments/release-scores", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ assessment_id: item.id }),
+      });
+
+      const data = await response.json();
+
+      if (!response.ok || !data.released_at) {
+        throw new Error(data.error || "Could not release scores.");
+      }
+
+      releasedAt = Date.parse(
+        data.released_at.replace(" ", "T") + "+08:00"
+      );
+
+      if (!Number.isFinite(releasedAt)) {
+        throw new Error("The hub returned an invalid release time.");
+      }
+    }
+
+    setAssessments(items => items.map(current =>
+      current.id === item.id ? { ...current, releasedAt } : current
+    ));
+
+    log("Released assessment scores", item.title);
     setDialog(null);
     setStatus("Assessment scores released.");
+  } catch (error) {
+    setReleaseError(error.message || "Could not connect to the hub.");
+  } finally {
+    setReleasingScores(false);
   }
+}
+async function unlockMonitoredStudent(student) {
+  if (demo) {
+    openStudentAction("Unlock Student", student, monitorAssessment);
+    return;
+  }
+
+  if (unlockingAttempt || !student.attemptId) return;
+
+  setUnlockingAttempt(student.attemptId);
+
+  try {
+    const response = await fetch("/api/assessments/unlock", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        attempt_id: student.attemptId,
+        lock_version: student.lockVersion,
+      }),
+    });
+
+    const data = await response.json();
+
+    if (!response.ok) {
+      throw new Error(data.error || "Could not unlock the attempt.");
+    }
+
+    setStatus(data.message || "Attempt unlocked.");
+    setMonitorRefresh(value => value + 1);
+  } catch (error) {
+    setStatus(error.message || "Could not connect to the hub.");
+    setMonitorRefresh(value => value + 1);
+  } finally {
+    setUnlockingAttempt(null);
+  }
+}
   function openStudentAction(name,student,assessment) {
     if(name==="Unlock Student"){
       const classIndex=assessment?.subject ?? subject;
@@ -523,14 +2867,45 @@ function AdminPortal({demo,hub,sync,onSyncPending,onRequestLogout,catalog,setCat
   const tabs = (items,active,choose) => <div className="admin-tabs">{items.map(item=>
     <AdminButton key={item} tone={item===active?"primary":""} aria-pressed={item===active} onClick={()=>choose(item)}>{item}</AdminButton>)}</div>;
   const back = (label,destination) => <AdminButton tone="admin-back" onClick={()=>go(destination)}>‹ {label}</AdminButton>;
-  const monitorStats=[["Submitted","present"],["In progress"],["Not started"],["Locked","absent"]]
+const monitorStats=[
+  ["Submitted","present"],
+  ["In progress"],
+  ["Not started"],
+["Locked","absent"]
+]
     .map(([state,tone])=>[state,monitorStudents.filter(student=>student.status===state).length,tone]);
   const submittedCount=monitorStats[0][1];
   const enrollment=monitorStudents.length;
   const progress=<progress value={submittedCount} max={enrollment || 1} aria-label="Students who submitted"/>;
   const showExamPreview=(filter,total)=>setDialog({name:"Exam Monitor",filter,total});
-  const closeExam=<AdminButton tone="danger" disabled={!liveAssessments.includes(monitorAssessment)} onClick={()=>open("Close examination")}>Force Close Exam</AdminButton>;
-  const canViewTabActivity=tabAssessments.includes(monitorAssessment);
+const closeExam = <AdminButton
+  tone="danger"
+disabled={
+  !monitorAssessment ||
+  (demo
+    ? !liveAssessments.includes(monitorAssessment)
+    : monitorAssessment.state !== "Published" ||
+      classLifecycle(catalog[monitorAssessment.subject]) !== "Active")
+}
+  onClick={() => open("Close examination")}
+>
+  Force Close Exam
+</AdminButton>;
+const reopenExam = monitorAssessment &&
+  monitorAssessment.state === "Published" &&
+  classLifecycle(catalog[monitorAssessment.subject]) === "Active" &&
+  (
+    Boolean(monitorAssessment.closedAt) ||
+    clock >= scheduleTime(monitorAssessment.end)
+  ) ? (
+    <AdminButton
+      tone="primary"
+      onClick={() => open("Reopen assessment")}
+    >
+      Reopen assessment
+    </AdminButton>
+  ) : null;
+const canViewTabActivity=demo && tabAssessments.includes(monitorAssessment);
   const studentsWithTabActivity=canViewTabActivity ? monitorStudents.filter(student=>tabActivity[student.number]?.[monitorAssessment.id]?.length).length : 0;
   const openTabActivity=()=>{setMonitorId(monitorAssessment.id);go("Tab Switching");};
   const visibleMonitorStudents=monitorStudents.filter(student=>examFilter==="All" || student.status===examFilter);
@@ -557,37 +2932,135 @@ function AdminPortal({demo,hub,sync,onSyncPending,onRequestLogout,catalog,setCat
         <div className="admin-stack">
           <AdminCard className="admin-quick"><AdminLabel>Quick actions</AdminLabel><div>
             {quickActions.map(([name,action])=><AdminButton key={name} onClick={action}><span><AdminIcon name={name}/></span>{name}</AdminButton>)}
+            <AdminButton onClick={() => open("Recovery requests")}>
+  Recovery requests
+</AdminButton>
           </div></AdminCard>
           <AdminCard className="admin-live"><AdminLabel>Live assessment status</AdminLabel>{monitorAssessment ? <><h2>{examTitle}</h2>{progress}<p className="admin-mobile-only">{submittedCount} / {enrollment} Students Submitted</p>
             <div className="admin-desktop-only"><AdminStats values={monitorStats} onSelect={showExamPreview}/></div>
             <div className="admin-buttons">
             <AdminButton tone="plain" onClick={()=>{setMonitorId(monitorAssessment.id);go("Exam Monitor");}}>Monitor students</AdminButton>
-            {canViewTabActivity && <AdminButton tone="plain" onClick={openTabActivity}>Tab switching</AdminButton>}{closeExam}
+            {canViewTabActivity && <AdminButton tone="plain" onClick={openTabActivity}>Tab switching</AdminButton>}{closeExam}{reopenExam}
           </div></> : <EmptyState kind="monitor"/>}</AdminCard>
         </div>
       </>;
       break;
+          case "Advisory Class":
+      content = (
+        <AdminAdvisoryClass
+          key={advisoryRequestedSection || email}
+          demo={demo}
+          initialSectionId={advisoryRequestedSection}
+        />
+      );
+      break;
     case "Classes":
-      content=<><div><AdminButton tone="primary" onClick={()=>open("Create class")}>Create class</AdminButton></div><div className="admin-grid admin-classes">{catalog.map((entry,index)=>classLifecycle(entry)==="Active" && <button key={entry[3]} className="admin-class" onClick={()=>{setSubject(index);go("Students");}}>
-        <span className="admin-avatar">{entry[0]}</span><div><small>{entry[5].grade} · {normalizeStrand(entry[5].strand)} · {entry[2]}</small><h2>{entry[1]}</h2>{entry[5].description && <p>{entry[5].description}</p>}
-          {classSchedule(entry[5]).map(({day,start,end})=><p key={day+start}>{day} · {start}–{end} PHT</p>)}
-          <p>{entry[4]} enrolled students</p><p>Class code {entry[3]}</p></div><span className="admin-mobile-only">›</span>
-      </button>)}</div>{!activeClasses.length && <AdminCard><EmptyState kind="classes"/></AdminCard>}</>;
+      content = (
+        <AdminClassManager
+          catalog={catalog}
+          demo={demo}
+          ownsClass={ownsClass}
+          onCreate={() => open("Create class")}
+          onOpen={index => {
+            setSubject(index);
+            go("Students");
+          }}
+          onUpdated={result => {
+            setCatalog(items => items.map(entry =>
+              entry[5]?.id === result.class_id
+                ? [
+                    ...entry.slice(0, 5),
+                    {
+                      ...entry[5],
+                      archivedAt: result.archived_at_ms,
+                      archivedBy: result.action === "archive"
+                        ? email
+                        : null,
+                    },
+                  ]
+                : entry
+            ));
+          }}
+        />
+      );
       break;
     case "Students":
       content=<AdminCard className="admin-list admin-students">
         <input className="admin-search" aria-label="Search student name" placeholder="Search student name..." value={query} onChange={event=>setQuery(event.target.value)}/>
         <div className="admin-rows">{visibleRoster.map(student=>
           <AdminStudent key={student.number} student={student}>
-            <SuperadminActions label={"Actions for "+student.name} actions={["Issue Exemption Token","Unlock Student","Contact"]}
-              onSelect={name=>openStudentAction(name,student)}/>
+            <SuperadminActions
+              label={"Actions for " + student.name}
+              actions={[
+                "Issue Exemption Token",
+                "Unlock Student",
+                "Contact",
+                ...(!demo ? ["Remove student"] : []),
+              ]}
+              onSelect={name => {
+                if (name === "Remove student") {
+                  const entry = catalog[subject];
+                  const classId = entry?.[5]?.id;
+
+                  if (
+                    !classId ||
+                    !student.studentId ||
+                    !student.enrollmentId
+                  ) {
+                    setStatus(
+                      "Reload the student list before removing a student."
+                    );
+                    return;
+                  }
+
+                  setDialog({
+                    name,
+                    student,
+                    classId,
+                    classLabel: classTitle(entry),
+                  });
+                  return;
+                }
+
+                openStudentAction(name, student);
+              }}
+            />
           </AdminStudent>)}
-        {!classRoster.length ? <EmptyState kind="roster"/> : !visibleRoster.length && <p>No students match this search.</p>}</div>
+        
+                {rosterError && <p role="alert">{rosterError}</p>}{!classRoster.length ? <EmptyState kind="roster"/> : !visibleRoster.length && <p>No students match this search.</p>}</div>
       </AdminCard>;
       break;
     case "Modules":
       content=<AdminCard className="admin-list admin-resource-list"><AdminButton tone="outline" onClick={()=>go("Upload material")}>+ Upload PDF Material</AdminButton>
-        <div className="admin-rows">{materials.filter(item=>item.subject===subject).map(item=><button key={item.title} className="admin-row admin-resource" onClick={()=>{setPreview(item);go("Material preview");}}>
+        <div className="admin-rows">{materials.filter(item=>item.subject===subject).map(item=><button key={item.title} className="admin-row admin-resource" onClick={async () => {
+  try {
+    const files = await Promise.all(item.files.map(async file => {
+      if (file instanceof Blob) return file;
+
+      const response = await fetch(
+        "/api/modules/file?file_id=" + encodeURIComponent(file.id),
+        { cache: "no-store" }
+      );
+
+      if (!response.ok) throw new Error("Could not open the PDF.");
+
+      const blob = await response.blob();
+
+      if (blob.type !== "application/pdf") {
+        throw new Error("The server did not return a PDF.");
+      }
+
+      return new File([blob], file.name, {
+        type: "application/pdf",
+      });
+    }));
+
+    setPreview({ ...item, files, file: files[0] });
+    go("Material preview");
+  } catch (error) {
+    setStatus("Could not open the PDF. Please try again.");
+  }
+}}>
           <strong>{item.title}</strong><span className="admin-pill">{item.visible?"Visible to students":"Hidden from students"}</span></button>)}
           {!materials.some(item=>item.subject===subject) && <EmptyState kind="modules"/>}</div>
       </AdminCard>;
@@ -627,12 +3100,57 @@ function AdminPortal({demo,hub,sync,onSyncPending,onRequestLogout,catalog,setCat
           </AdminField>)}
           <AdminButton tone="success" disabled={!records.length} onClick={()=>open("Export records")}>Download CSV Spreadsheet</AdminButton>
         </div></AdminCard>
-        <AdminCard><AdminLabel>Live data</AdminLabel><h2>Preview Results</h2>
+        <AdminCard>
+  <AdminLabel>Assessment records</AdminLabel>
+  <h2>Submitted results</h2>
+
+  {!demo && recordsLoading &&
+    <p role="status">Loading assessment records...</p>}
+
+  {!demo && recordsError &&
+    <p role="alert">{recordsError}</p>}
           {records.length>0 && <div className="admin-record-scroll" role="region" aria-label="Assessment results" tabIndex={0}>
-            <table className="admin-table"><thead><tr>{["Student","Subject","Assessment","Score","Status"].map(value=><th scope="col" key={value}>{value}</th>)}</tr></thead>
-              <tbody>{records.map(({id,name,entry,title,score,state})=><tr key={id}><th scope="row">{name}</th><td>{classTitle(entry)}</td><td>{title}</td><td>{score}</td><td><span className="admin-pill">{state}</span></td></tr>)}</tbody></table>
+            <table className="admin-table">
+  <thead>
+    <tr>
+      {["Student", "Subject", "Assessment", "Score", "Status"].map(
+        value => <th scope="col" key={value}>{value}</th>
+      )}
+      {!demo && <th scope="col">Actions</th>}
+    </tr>
+  </thead>
+                <tbody>
+    {records.map(({id, name, entry, title, score, state}) => (
+      <tr key={id}>
+        <th scope="row">{name}</th>
+        <td>{classTitle(entry)}</td>
+        <td>{title}</td>
+        <td>{score}</td>
+        <td><span className="admin-pill">{state}</span></td>
+
+        {!demo && (
+          <td>
+            <AdminButton
+              tone="plain"
+              disabled={!id}
+              aria-label={"View answers for " + name + " in " + title}
+              onClick={() => setDialog({
+                name: "Review submission",
+                attemptId: id,
+              })}
+            >
+              View answers
+            </AdminButton>
+          </td>
+        )}
+      </tr>
+    ))}
+  </tbody>
+</table>
           </div>}
-          {!records.length && <EmptyState kind="records"/>}
+          {!records.length &&
+  (demo || (!recordsLoading && !recordsError)) &&
+  <EmptyState kind="records"/>}
         </AdminCard>
       </>;
       break;
@@ -655,7 +3173,7 @@ function AdminPortal({demo,hub,sync,onSyncPending,onRequestLogout,catalog,setCat
             <AdminCard><PortalPanelHeading label="Security & access" title="Account Settings"/>
               <div className="admin-rows">
                 {accountSettings.filter(([label])=>label!=="Email Verification").map(([label,description])=><PortalSetting key={label} label={label} description={description} onClick={()=>open(label)} dialog/>)}
-                <PortalSetting label="Exemption requests" description={teacherRequests.filter(item=>!item.approvedAt).length+" awaiting review"}
+                <PortalSetting label="Exemption requests" description={teacherRequests.filter(item=>!item.approvedAt && (!item.status || item.status==="Pending")).length+" awaiting review"}
                   onClick={()=>open("Exemption requests")} dialog/>
               </div>
               <ProfileActionButtons onReport={issue} onSignOut={onRequestLogout}/>
@@ -673,23 +3191,66 @@ function AdminPortal({demo,hub,sync,onSyncPending,onRequestLogout,catalog,setCat
               <span>{classTitle(catalog[monitorAssessment.subject])}</span>
               <MonitorStatus status={monitorStatus}/>
             </div>
-            <div className="exam-monitor-progress"><span>{submittedCount} of {enrollment} students submitted</span>{progress}</div>
-            <AdminStats values={monitorStats} onSelect={showExamPreview}/>
+{!demo && monitorError ? (
+  <p role="alert">{monitorError}</p>
+) : !demo && !monitorReady ? (
+  <p role="status">Loading assessment progress...</p>
+) : (
+  <>
+    <div className="exam-monitor-progress">
+      <span>{submittedCount} of {enrollment} students submitted</span>
+      {progress}
+    </div>
+    <AdminStats values={monitorStats} onSelect={showExamPreview}/>
+  </>
+)}
             {canViewTabActivity && <p className="exam-monitor-note">{studentsWithTabActivity} {studentsWithTabActivity===1 ? "student" : "students"} with tab-hidden events</p>}
             <div className="admin-buttons">
+              <AdminButton
+  tone="plain"
+  onClick={() => setDialog({
+    name: "Visibility events",
+    assessmentId: monitorAssessment.id,
+  })}
+>
+  Visibility events
+</AdminButton>
               {canRelease(monitorAssessment) && <AdminButton tone="primary" onClick={()=>setDialog({name:"Release scores",assessment:monitorAssessment})}>Release scores</AdminButton>}
-              {closeExam}
+              {closeExam}{reopenExam}
             </div>
           </> : <EmptyState kind="monitor"/>}
         </AdminCard>
         <AdminCard className="admin-monitor-list">
-          <PortalPanelHeading label={visibleMonitorStudents.length+" of "+enrollment+" students"} title="Student roster"/>
-          {tabs(["All","Submitted","In progress","Not started","Locked","Unlocked"],examFilter,setExamFilter)}
-          <div className="admin-rows">{visibleMonitorStudents.map(student=><AdminStudent key={student.number} student={student} detail={student.detail}>
-              <div className="admin-row-actions">{student.status==="Locked" && <AdminButton tone="primary" onClick={()=>
-                openStudentAction("Unlock Student",student,monitorAssessment)}>Unlock</AdminButton>}<MonitorStatus status={student.status}/></div>
+<PortalPanelHeading
+  label={!demo && (!monitorReady || monitorError)
+    ? "Progress unavailable"
+    : visibleMonitorStudents.length + " of " + enrollment + " students"}
+  title="Student roster"
+/>
+          {tabs(
+  demo
+    ? ["All","Submitted","In progress","Not started","Locked","Unlocked"]
+    : ["All","Submitted","In progress","Not started","Locked"],
+  examFilter,
+  setExamFilter
+)}
+          <div className="admin-rows">{(demo || !monitorError) && visibleMonitorStudents.map(student=><AdminStudent key={student.number} student={student} detail={student.detail}>
+              <div className="admin-row-actions">
+  {student.status === "Locked" && (
+    <AdminButton
+      tone="primary"
+      disabled={Boolean(unlockingAttempt)}
+      onClick={() => unlockMonitoredStudent(student)}
+    >
+      {unlockingAttempt === student.attemptId ? "Unlocking..." : "Unlock"}
+    </AdminButton>
+  )}
+  <MonitorStatus status={student.status}/>
+</div>
             </AdminStudent>)}
-            {!visibleMonitorStudents.length && <p>No students in this view.</p>}
+{(demo || (monitorReady && !monitorError)) &&
+  !visibleMonitorStudents.length &&
+  <p>No students in this view.</p>}
           </div>
         </AdminCard>
       </div></>;
@@ -702,16 +3263,52 @@ function AdminPortal({demo,hub,sync,onSyncPending,onRequestLogout,catalog,setCat
       </>;
       break;
     case "Notifications":
-      content=<NotificationFeed items={notifications.items} topic="Classroom, support, and sync updates" filter={notificationFilter}
-        onFilter={setNotificationFilter} onReadAll={notifications.markAllRead}
-        onClear={()=>open("Clear notifications")} onOpen={item=>{
-          notifications.markRead(item.id);
-          if(item.assessmentId){setMonitorId(item.assessmentId);go("Exam Monitor");setExamFilter(item.monitorFilter || "All");}
-          else if(item.recordsId)openRecords(item.recordsId);
-          else if(item.requestId){go("Profile");setDialog({name:"Review exemption request",request:teacherRequests.find(request=>request.id===item.requestId)});}
-          else if(item.label)go("Profile");
-        }}/>;
-      break;
+  content = <>
+      {advisoryAnnouncementError && (
+      <p role="alert" className="assessment-error">
+        {advisoryAnnouncementError}
+      </p>
+    )}
+    {!demo && lockNotificationError && (
+      <p role="alert" className="assessment-error">
+        {lockNotificationError} New lock alerts may be delayed.
+      </p>
+    )}
+
+    <NotificationFeed
+      items={notifications.items}
+      topic="Classroom, support, and sync updates"
+      filter={notificationFilter}
+      onFilter={setNotificationFilter}
+      onReadAll={notifications.markAllRead}
+      onClear={() => open("Clear notifications")}
+      onOpen={item => {
+        notifications.markRead(item.id);
+
+        if (item.assessmentId) {
+          setMonitorId(item.assessmentId);
+          go("Exam Monitor", item.classId || null);
+          setExamFilter(item.monitorFilter || "All");
+        } else if (item.advisorySectionId) {
+          go("Advisory Class");
+          setAdvisoryRequestedSection(item.advisorySectionId);
+        } else if (item.recordsId) {
+          openRecords(item.recordsId);
+        } else if (item.requestId) {
+          go("Profile");
+          setDialog({
+            name: "Review exemption request",
+            request: teacherRequests.find(
+              request => request.id === item.requestId
+            ),
+          });
+        } else if (item.label) {
+          go("Profile");
+        }
+      }}
+    />
+  </>;
+  break;
     case "Upload material":
       content=<>{back("Home","Home")}{intro("Upload material","Share a PDF with your class through the Hub.")}
         <form className="admin-grid admin-editor" onSubmit={publishMaterial}>
@@ -745,10 +3342,46 @@ function AdminPortal({demo,hub,sync,onSyncPending,onRequestLogout,catalog,setCat
           {preview?.files?.length>1 && <AdminField label="View attachment"><select value={preview.files.indexOf(preview.file)} onChange={event=>setPreview({...preview,file:preview.files[Number(event.target.value)]})}>
             {preview.files.map((item,index)=><option key={index} value={index}>{item.name}</option>)}
           </select></AdminField>}
-          {currentMaterial && <AdminButton tone="soft" onClick={()=>setMaterials(items=>items.map(item=>
-            item===currentMaterial ? {...item,visible:!item.visible} : item))}>
-            {currentMaterial.visible?"Hide from students":"Show to students"}
-          </AdminButton>}
+          {currentMaterial && <AdminButton tone="soft" onClick={async () => {
+  const nextVisible = !currentMaterial.visible;
+
+  if (!demo) {
+    const classId = catalog[currentMaterial.subject]?.[5]?.id;
+
+    if (!currentMaterial.id || !classId) {
+      setStatus("Refresh the page before changing visibility.");
+      return;
+    }
+
+    try {
+      const response = await fetch("/api/modules/visibility", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          module_id: currentMaterial.id,
+          class_id: classId,
+          visible: nextVisible,
+        }),
+      });
+
+      const result = await response.json();
+
+      if (!response.ok) {
+        setStatus(result.error || "Could not update visibility.");
+        return;
+      }
+    } catch (error) {
+      setStatus("Could not connect to the server.");
+      return;
+    }
+  }
+
+  setMaterials(items => items.map(item =>
+    item === currentMaterial ? { ...item, visible: nextVisible } : item
+  ));
+}}>
+  {currentMaterial.visible ? "Hide from students" : "Show to students"}
+</AdminButton>}
           <AdminButton tone="plain" onClick={()=>go("Modules")}>Back to modules</AdminButton></div>
       </div></>;
       break;
@@ -757,7 +3390,7 @@ function AdminPortal({demo,hub,sync,onSyncPending,onRequestLogout,catalog,setCat
   return <div className="admin-shell" data-admin-page={page}>
     <nav className="admin-nav" aria-label="Admin navigation">
       <button type="button" className="admin-mark" onClick={()=>go("Home")} aria-label="Admin home"><img src="/assets/paez-rail-mark.png" alt=""/></button>
-      <div className="admin-nav-primary">{["Home","Classes","Records"].map(nav)}</div>
+      <div className="admin-nav-primary">{["Home","Classes","Records","Advisory Class"].map(nav)}</div>
       <div className="admin-nav-account">
         <button type="button" className="admin-nav-logout" aria-label="Sign out" aria-haspopup="dialog" onClick={onRequestLogout}>
           <img src="/assets/paez-nav-logout.svg" alt=""/>
@@ -772,31 +3405,281 @@ function AdminPortal({demo,hub,sync,onSyncPending,onRequestLogout,catalog,setCat
       <div key={page} className="portal-page-content">{content}</div>
     </main>
     <dialog className={dialog?.name==="Clear notifications" ? "portal-dialog" : "admin-dialog"} ref={dialogRef} onCancel={()=>setDialog(null)} aria-labelledby={dialog?.name==="Clear notifications" ? "clear-notifications-title" : "admin-dialog-title"}>
-      {dialog?.name==="Create class" ? <CreateClassForm classes={catalog} onCancel={()=>setDialog(null)} onCreate={entry=>{
+{dialog?.name === "Remove student" && dialog.student ? (
+  <RemoveClassStudent
+    key={dialog.student.enrollmentId}
+    student={dialog.student}
+    classId={dialog.classId}
+    classLabel={dialog.classLabel}
+    onCancel={() => setDialog(null)}
+    onRemoved={data => {
+      const removedName = dialog.student.name;
+      const removedClass = dialog.classLabel;
+
+      setSavedRosters(items => ({
+        ...items,
+        [data.class_id]: (items[data.class_id] || [])
+          .filter(student =>
+            student.enrollmentId !== data.enrollment_id
+          ),
+      }));
+
+      setCatalog(items => items.map(entry =>
+        entry[5]?.id === data.class_id
+          ? entry.map((value, index) =>
+              index === 4
+                ? Math.max(0, (Number(value) || 0) - 1)
+                : value
+            )
+          : entry
+      ));
+
+      log(
+        "Removed student from class",
+        removedName + " - " + removedClass
+      );
+
+      setDialog(null);
+      setStatus(removedName + " was removed from the class.");
+    }}
+  />
+) : dialog?.name === "Review submission" ? (
+  <AssessmentSubmissionReview
+    key={dialog.attemptId}
+    attemptId={dialog.attemptId}
+    onClose={() => setDialog(null)}
+  />
+) : dialog?.name==="Close examination" && monitorAssessment ?
+  <ForceCloseAssessment
+    assessment={monitorAssessment}
+    demo={demo}
+    onCancel={() => setDialog(null)}
+    onClosed={(closedAt, submittedCount) => {
+      setAssessments(items => items.map(item =>
+        item.id === monitorAssessment.id
+          ? { ...item, closedAt }
+          : item
+      ));
+
+      log("Closed assessment", monitorAssessment.title);
+      setDialog(null);
+
+      setStatus(
+        demo
+          ? "Assessment closed in demo mode."
+          : "Assessment closed. Submitted attempts: " + submittedCount
+      );
+    }}
+  /> :
+  dialog?.name === "Reopen assessment" && monitorAssessment ?
+  <ReopenAssessment
+    key={monitorAssessment.id}
+    assessment={monitorAssessment}
+    demo={demo}
+    onCancel={() => setDialog(null)}
+    onReopened={newEnd => {
+      setAssessments(items => items.map(item =>
+        item.id === monitorAssessment.id
+          ? {
+              ...item,
+              end: newEnd,
+              closedAt: null,
+            }
+          : item
+      ));
+
+      log("Reopened assessment", monitorAssessment.title);
+      setDialog(null);
+      setStatus(
+        "Assessment reopened. Generate a new Session PIN."
+      );
+    }}
+  /> :
+dialog?.name==="Recovery requests" ?
+  <RecoveryRequests onClose={() => setDialog(null)}/> :
+  dialog?.name==="Visibility events" ?
+  <VisibilityEvents
+    assessmentId={dialog.assessmentId}
+    onClose={() => setDialog(null)}
+  /> :
+dialog?.name==="Create class" ?
+<CreateClassForm demo={demo} classes={catalog} onCancel={()=>setDialog(null)} onCreate={entry=>{
         setCatalog(items=>[...items,[...entry.slice(0,5),{...entry[5],faculty:facultyName,facultyKey:email}]]);log("Created class",classTitle(entry));setDialog(null);
       }}/> : ["Generate access code","Issue Exemption Token"].includes(dialog?.name) ? <AccessCodeForm key={dialog.request?.id || dialog.name}
         classes={catalog} assessments={assessments} subject={dialog.request?.subject ?? subject}
         student={dialog.student} request={dialog.request}
         initialKind={dialog.name==="Issue Exemption Token" ? "makeup" : "pin"} onCancel={()=>setDialog(dialog.request ? {name:"Review exemption request",request:dialog.request} : null)}
-        onGenerate={async data=>{
-          const code=await issueCode(data);
-          complete(data.kind==="makeup" ? "Exemption token ready" : "Access code ready",{
-            code,data,detail:classTitle(catalog[data.subject])+" · "+(assessments.find(item=>item.id===data.assessmentId)?.title || "Class session")+
-              " · "+timestamp(data.start)+" – "+timestamp(data.end)+" PHT"
-          });
-        }}/> : dialog?.name==="Exemption requests" ? <>
+        onGenerate={async data => {
+  if (demo) {
+    const code = await issueCode(data);
+
+    complete(data.kind === "makeup" ? "Exemption token ready" : "Access code ready", {
+      code,
+      data,
+      detail: classTitle(catalog[data.subject]) + " · " +
+        (assessments.find(item => item.id === data.assessmentId)?.title || "Class session") +
+        " · " + timestamp(data.start) + " - " + timestamp(data.end) + " PHT",
+    });
+    return;
+  }
+if (data.kind === "makeup") {
+  if (!data.requestId) {
+    throw new Error(
+      "Open the student's exemption request before generating a token."
+    );
+  }
+
+  const response = await fetch(
+    "/api/assessments/generate-exemption-token",
+    {
+      method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({
+        request_id: data.requestId,
+        start_ms: data.start,
+        end_ms: data.end,
+      }),
+    }
+  );
+
+  const result = await response.json();
+
+  if (!response.ok || !result.token) {
+    throw new Error(
+      result.error || "Could not generate the exemption token."
+    );
+  }
+
+  const approvedAt = Date.parse(
+    result.reviewed_at.replace(" ", "T") + "+08:00"
+  );
+
+  setExemptionRequests(items => items.map(item =>
+    item.id === data.requestId
+      ? {
+          ...item,
+          status: "Approved",
+          approvedAt,
+          reviewNote: "",
+        }
+      : item
+  ));
+
+  complete("Exemption token ready", {
+    code: result.token,
+    data: {...data, serverToken: true},
+    detail:
+      classTitle(catalog[data.subject]) + " · " +
+      (assessments.find(item =>
+        item.id === data.assessmentId
+      )?.title || "Assessment") +
+      " · " + timestamp(data.start) +
+      " - " + timestamp(data.end) + " PHT",
+  });
+
+  return;
+}
+  if (data.kind !== "pin" || !data.assessmentId) {
+    throw new Error("Select a published assessment and Session PIN.");
+  }
+
+  const classId = catalog[data.subject]?.[5]?.id;
+
+  if (!classId) {
+    throw new Error("Select a saved class.");
+  }
+
+  const response = await fetch("/api/assessments/generate-pin", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      assessment_id: data.assessmentId,
+      class_id: classId,
+      start_ms: data.start,
+      end_ms: data.end,
+      until_assessment_end: Boolean(data.untilAssessmentEnd),
+    }),
+  });
+
+  const result = await response.json();
+
+  if (!response.ok) {
+    throw new Error(result.error || "Could not generate the PIN.");
+  }
+
+  complete("Access code ready", {
+    code: result.pin,
+    data,
+    detail: classTitle(catalog[data.subject]) + " · " +
+      (assessments.find(item => item.id === data.assessmentId)?.title || "Assessment") +
+      " · " + timestamp(scheduleTime(result.starts_at.replace(" ", "T").slice(0, 16))) +
+      " - " + timestamp(scheduleTime(result.expires_at.replace(" ", "T").slice(0, 16))) +
+      " PHT",
+  });
+}}/> : dialog?.name==="Exemption requests" ? <>
         <h2 id="admin-dialog-title">Exemption requests</h2>
         {teacherRequests.length ? <div className="admin-rows">{teacherRequests.map(request=><PortalSetting key={request.id}
-          icon="paez-records.svg" label={request.studentName} description={classTitle(catalog[request.subject])+" · "+(request.approvedAt ? "Approved" : "Awaiting review")}
+          icon="paez-records.svg" label={request.studentName} description={classTitle(catalog[request.subject])+" · "+(request.status || (request.approvedAt ? "Approved" : "Awaiting review"))}
           onClick={()=>setDialog({name:"Review exemption request",request})} dialog/>)}</div> : <p>No exemption requests yet.</p>}
         <AdminButton tone="plain" onClick={()=>setDialog(null)}>Done</AdminButton>
       </> : dialog?.name==="Review exemption request" && dialog.request ? <ExemptionReview request={dialog.request}
         entry={catalog[dialog.request.subject]} assessment={assessments.find(item=>item.id===dialog.request.assessmentId)}
-        onBack={()=>open("Exemption requests")} onGenerate={()=>setDialog({name:"Issue Exemption Token",request:dialog.request})}/> :
+                demo={demo}
+        key={dialog.request.id}
+        onBack={()=>open("Exemption requests")}
+        onGenerate={()=>setDialog({
+          name:"Issue Exemption Token",
+          request:dialog.request,
+        })}
+        onRejected={result=>{
+          const changes = {
+            status: "Rejected",
+            reviewNote: result.review_note,
+          };
+
+          setExemptionRequests(items => items.map(item =>
+            item.id === result.id ? {...item, ...changes} : item
+          ));
+
+          setDialog(previous =>
+            previous?.name === "Review exemption request" &&
+            previous.request?.id === result.id
+              ? {
+                  ...previous,
+                  request: {...previous.request, ...changes},
+                }
+              : previous
+          );
+        }}
+      /> :
       dialog?.name==="Release scores" ? <>
-        <h2 id="admin-dialog-title">Release scores?</h2><p>Students will be able to view their scores for {dialog.assessment.title}.</p>
-        <div className="admin-buttons"><AdminButton tone="plain" onClick={()=>setDialog(null)}>Cancel</AdminButton>
-          <AdminButton tone="primary" onClick={()=>releaseScores(dialog.assessment)}>Release scores</AdminButton></div>
+  <h2 id="admin-dialog-title">Release scores?</h2>
+  <p>
+    Students will be able to view their scores for {dialog.assessment.title}.
+  </p>
+
+  {releaseError && <p role="alert">{releaseError}</p>}
+
+  <div className="admin-buttons">
+    <AdminButton
+      tone="plain"
+      disabled={releasingScores}
+      onClick={() => {
+        setReleaseError("");
+        setDialog(null);
+      }}
+    >
+      Cancel
+    </AdminButton>
+
+    <AdminButton
+      tone="primary"
+      disabled={releasingScores}
+      onClick={() => releaseScores(dialog.assessment)}
+    >
+      {releasingScores ? "Releasing..." : "Release scores"}
+    </AdminButton>
+  </div>
       </> : dialog?.name==="Clear notifications" ? <ClearNotifications onCancel={()=>setDialog(null)}
         onConfirm={()=>{notifications.clear();setDialog(null);}}/> : dialog?.name==="Exam Monitor" ? <>
         <h2 id="admin-dialog-title">Exam Monitor</h2>
@@ -817,11 +3700,19 @@ function AdminPortal({demo,hub,sync,onSyncPending,onRequestLogout,catalog,setCat
         </div>
       </> : accountSettings.some(([name])=>name===dialog?.name) ? <>
         <h2 id="admin-dialog-title">{dialog.name}</h2>
-        <AccountSettings key={dialog.name} kind={dialog.name} account={account} email={email} verify={verifyActor} onSave={(changes)=>{
-          updateAccount(changes,dialog.name);
-          setDialog(null);
-          setStatus("Account settings updated.");
-        }} onClose={()=>setDialog(null)}/>
+<AccountSettings
+  key={dialog.name}
+  kind={dialog.name}
+  account={account}
+  email={email}
+  verify={verifyActor}
+  onSave={async changes => {
+    await updateAccount(changes, dialog.name);
+    setDialog(null);
+    setStatus("Account settings updated.");
+  }}
+  onClose={() => setDialog(null)}
+/>
       </> : dialog && <><AdminLabel>Admin Portal</AdminLabel><h2 id="admin-dialog-title">{dialog.name}</h2>
         <AdminDialogBody dialog={dialog} classLabel={dialog.name==="Export records" ?
           classTitle(catalog[recordFilters.subject || recordedAssessment?.subject]) || "All matching classes" :
@@ -858,7 +3749,7 @@ function AssessmentEditor({initial,catalog,subject,onSave,onExit}) {
   const [step,setStep] = React.useState(0);
   const [draft,setDraft] = React.useState(()=>({
     id:crypto.randomUUID(),title:"",type:assessmentTypes[0],minutes:"30",instructions:"",questions:[],subject,
-    start:"",end:"",asynchronous:true,shuffleQuestions:false,shuffleChoices:false,scoring:"uniform",uniformPoints:"1",
+start:"",end:"",asynchronous:true,shuffleQuestions:false,shuffleChoices:false,autoLockEnabled:true,scoring:"uniform",uniformPoints:"1",
     scoreRelease:"immediate",releaseAt:"",...initial,
     targets:initial?.targets || [initial?.subject ?? subject]
   }));
@@ -869,6 +3760,26 @@ function AssessmentEditor({initial,catalog,subject,onSave,onExit}) {
   const enrollment = draft.targets.reduce((total,index)=>total+(catalog[index]?.[4] || 0),0);
   const totals = draft.questions.length+" "+(draft.questions.length===1 ? "question" : "questions")+" · "+points+" "+(points===1 ? "point" : "points");
   const steps = ["Settings","Questions","Review"];
+    const scheduledMinutes = Math.floor(
+    (scheduleTime(draft.end) - scheduleTime(draft.start)) / 60000
+  );
+
+  const maximumMinutes =
+    Number.isFinite(scheduledMinutes) && scheduledMinutes >= 1
+      ? Math.min(300, scheduledMinutes)
+      : 0;
+
+  React.useEffect(() => {
+    if (!draft.asynchronous || maximumMinutes < 1) return;
+
+    setDraft(current => {
+      const minutes = Number(current.minutes);
+
+      return Number.isFinite(minutes) && minutes > maximumMinutes
+        ? { ...current, minutes: String(maximumMinutes) }
+        : current;
+    });
+  }, [maximumMinutes, draft.asynchronous]);
 
   React.useEffect(()=>{
     heading.current?.focus({preventScroll:true});
@@ -895,8 +3806,38 @@ function AssessmentEditor({initial,catalog,subject,onSave,onExit}) {
     setError("");
     setStep(next);
   }
+    function validateTimeLimit() {
+    if (!draft.asynchronous) return true;
+
+    const minutes = Number(draft.minutes);
+
+    if (
+      !Number.isInteger(minutes) ||
+      minutes < 1 ||
+      minutes > 300
+    ) {
+      setError("Enter a whole-number time limit from 1 to 300 minutes.");
+      return false;
+    }
+
+    if (
+      draft.start &&
+      draft.end &&
+      (maximumMinutes < 1 || minutes > maximumMinutes)
+    ) {
+      setError(
+        maximumMinutes > 0
+          ? `The time limit cannot exceed ${maximumMinutes} minutes for this schedule.`
+          : "Choose an end time later than the start time."
+      );
+      return false;
+    }
+
+    return true;
+  }
   function submit(event) {
     event.preventDefault();
+        if (!validateTimeLimit()) return;
     if(!draft.title.trim() || !validWindow(draft.start,draft.end) || draft.targets.some(index=>classLifecycle(catalog[index])!=="Active")) {
       setError("Enter a title, select an active class, and schedule a current or future start time with a later end time.");
       return;
@@ -924,7 +3865,17 @@ function AssessmentEditor({initial,catalog,subject,onSave,onExit}) {
   return <section className="admin-stack assessment-editor" aria-labelledby="assessment-editor-heading">
     <div className="admin-buttons assessment-editor-top">
       <AdminButton tone="admin-back" onClick={onExit}>‹ Assessments</AdminButton>
-      {initial?.state!=="Published" && <AdminButton tone="plain" disabled={!catalog[draft.subject]} onClick={()=>onSave(draft,false)}>Save draft</AdminButton>}
+{initial?.state !== "Published" && (
+  <AdminButton
+    tone="plain"
+    disabled={!catalog[draft.subject]}
+    onClick={() => {
+      if (validateTimeLimit()) onSave(draft, false);
+    }}
+  >
+    Save draft
+  </AdminButton>
+)}
     </div>
     <ol className="assessment-steps" aria-label="Assessment creation progress">
       {steps.map((label,index)=><li key={label} aria-current={step===index ? "step" : undefined}>
@@ -948,9 +3899,51 @@ function AssessmentEditor({initial,catalog,subject,onSave,onExit}) {
             <fieldset className="assessment-delivery">
               <legend>Delivery options</legend>
               <label className="spec-choice"><input type="checkbox" checked={draft.asynchronous} onChange={event=>update("asynchronous",event.target.checked)}/> <span>Asynchronous assessment</span></label>
-              {draft.asynchronous && <AdminField label="Time limit (minutes)" type="number" min="1" max="300" step="1" required value={draft.minutes} onChange={event=>update("minutes",event.target.value)}/>}
+{draft.asynchronous && (
+  <>
+    <AdminField
+      label="Time limit (minutes)"
+      type="number"
+      min="1"
+      max={maximumMinutes || 1}
+      step="1"
+      required
+      disabled={maximumMinutes < 1}
+      value={draft.minutes}
+      onChange={event => {
+        const value = event.target.value;
+
+        update(
+          "minutes",
+          value !== "" && Number(value) > maximumMinutes
+            ? String(maximumMinutes)
+            : value
+        );
+      }}
+    />
+    <p role="status">
+      {maximumMinutes > 0
+        ? `Scheduled allowance: ${scheduledMinutes} minutes. Maximum time limit: ${maximumMinutes} minutes.`
+        : "Choose a valid start and end time before setting the time limit."}
+    </p>
+  </>
+)}
               <label className="spec-choice"><input type="checkbox" checked={draft.shuffleQuestions} onChange={event=>update("shuffleQuestions",event.target.checked)}/> <span>Shuffle questions</span></label>
               <label className="spec-choice"><input type="checkbox" checked={draft.shuffleChoices} onChange={event=>update("shuffleChoices",event.target.checked)}/> <span>Shuffle answer options</span></label>
+              <label className="spec-choice">
+  <input
+    type="checkbox"
+    checked={draft.autoLockEnabled ?? true}
+    onChange={event =>
+      update("autoLockEnabled", event.target.checked)
+    }
+  />
+  <span>Automatic locking</span>
+</label>
+<p>
+  When enabled, answering locks after three hidden-page events.
+  When disabled, events are recorded without automatically locking.
+</p>
             </fieldset>
             <AdminField label="Scoring"><select value={draft.scoring} onChange={event=>update("scoring",event.target.value)}><option value="uniform">Uniform points</option><option value="custom">Per-question points</option></select></AdminField>
             {draft.scoring==="uniform" && <AdminField label="Points per question" type="number" min="1" step="1" required value={draft.uniformPoints} onChange={event=>update("uniformPoints",event.target.value)}/>}
@@ -1008,26 +4001,213 @@ function AssessmentEditor({initial,catalog,subject,onSave,onExit}) {
     </form>
   </section>;
 }
+function ExemptionReview({
+  request,
+  entry,
+  assessment,
+  demo,
+  onBack,
+  onGenerate,
+  onRejected,
+}) {
+  const [attachment, setAttachment] = React.useState("");
+  const [confirmReject, setConfirmReject] = React.useState(false);
+  const [reviewNote, setReviewNote] = React.useState("");
+  const [busy, setBusy] = React.useState(false);
+  const [error, setError] = React.useState("");
+  const submitting = React.useRef(false);
 
-function ExemptionReview({request,entry,assessment,onBack,onGenerate}) {
-  const [attachment,setAttachment]=React.useState("");
-  React.useEffect(()=>{
-    if(!request.file)return;
-    const url=URL.createObjectURL(request.file);
-    setAttachment(url);
-    return ()=>URL.revokeObjectURL(url);
-  },[request.file]);
+  const pending =
+    !request.approvedAt &&
+    (!request.status || request.status === "Pending");
+
+  const canReview = classLifecycle(entry) === "Active";
+
+  React.useEffect(() => {
+    if (request.supportingFileName) {
+      setAttachment(
+        "/api/assessments/exemption-file?request_id=" +
+        encodeURIComponent(request.id)
+      );
+      return;
+    }
+
+    if (request.file instanceof Blob) {
+      const url = URL.createObjectURL(request.file);
+      setAttachment(url);
+      return () => URL.revokeObjectURL(url);
+    }
+
+    setAttachment("");
+  }, [request.id, request.supportingFileName, request.file]);
+
+  async function rejectRequest() {
+    if (submitting.current || !pending || !canReview) return;
+
+    submitting.current = true;
+    setBusy(true);
+    setError("");
+
+    try {
+      let result = {
+        id: request.id,
+        status: "Rejected",
+        review_note: reviewNote.trim(),
+      };
+
+      if (!demo) {
+        const response = await fetch(
+          "/api/assessments/reject-exemption",
+          {
+            method: "POST",
+            headers: {"Content-Type": "application/json"},
+            body: JSON.stringify({
+              request_id: request.id,
+              review_note: reviewNote.trim(),
+            }),
+          }
+        );
+
+        const data = await response.json();
+
+        if (!response.ok || data.status !== "Rejected") {
+          throw new Error(
+            data.error || "Could not reject the request."
+          );
+        }
+
+        result = {
+          ...data,
+          review_note: data.review_note ?? "",
+        };
+      }
+
+      onRejected(result);
+      setConfirmReject(false);
+    } catch (error) {
+      setError(error.message || "Could not reject the request.");
+    } finally {
+      submitting.current = false;
+      setBusy(false);
+    }
+  }
+
   return <section className="spec-form">
-    <h2 id="admin-dialog-title">Review exemption request</h2>
-    <PortalDetails compact rows={[["Student",request.studentName],["Grade level",request.academic.grade],["Strand",request.academic.strand],
-      ["Section",request.academic.section],["Subject",entry?.[1]],["Assessment",assessment?.title],
-      ["Requested",timestamp(request.time)+" PHT"],["Status",request.approvedAt ? "Approved" : "Awaiting review"]]}/>
-    <div className="admin-inset"><strong>Reason</strong><p>{request.reason}</p></div>
-    {attachment && <a className="admin-button plain" href={attachment} download={request.file.name}>Download {request.file.name}</a>}
-    <div className="admin-buttons"><AdminButton tone="plain" onClick={onBack}>Back to requests</AdminButton>
-      {!request.approvedAt && <AdminButton tone="primary" disabled={!assessment || classLifecycle(entry)!=="Active"} onClick={onGenerate}>Generate token</AdminButton>}</div>
+    <h2 id="admin-dialog-title">
+      {confirmReject
+        ? "Reject exemption request?"
+        : "Review exemption request"}
+    </h2>
+
+    <PortalDetails compact rows={[
+      ["Student", request.studentName],
+      ["Grade level", request.academic?.grade],
+      ["Strand", request.academic?.strand],
+      ["Section", request.academic?.section],
+      ["Subject", entry?.[1]],
+      ["Assessment", assessment?.title || request.assessmentTitle],
+      ["Requested", timestamp(request.time) + " PHT"],
+      ["Status", request.status ||
+        (request.approvedAt ? "Approved" : "Awaiting review")],
+    ]}/>
+
+    {confirmReject ? <>
+      <p>
+        Reject this student's make-up access request?
+        This decision will not create an assessment attempt.
+      </p>
+
+      <AdminField label="Review note (optional)">
+        <textarea
+          rows={3}
+          maxLength={500}
+          value={reviewNote}
+          disabled={busy}
+          onChange={event => setReviewNote(event.target.value)}
+          placeholder="Explain why this request is being rejected"
+        />
+      </AdminField>
+    </> : <>
+      <div className="admin-inset">
+        <strong>Reason</strong>
+        <p>{request.reason}</p>
+      </div>
+
+      {request.reviewNote && (
+        <div className="admin-inset">
+          <strong>Review note</strong>
+          <p>{request.reviewNote}</p>
+        </div>
+      )}
+
+      {attachment && (
+        <a
+          className="admin-button plain"
+          href={attachment}
+          download={request.supportingFileName || request.file?.name}
+        >
+          Download {request.supportingFileName || request.file?.name}
+        </a>
+      )}
+    </>}
+
+    {error && (
+      <p className="assessment-error" role="alert">{error}</p>
+    )}
+
+    <div className="admin-buttons">
+      {confirmReject ? <>
+        <AdminButton
+          tone="plain"
+          disabled={busy}
+          onClick={() => {
+            setConfirmReject(false);
+            setError("");
+          }}
+        >
+          Cancel
+        </AdminButton>
+
+        <AdminButton
+          tone="primary"
+          disabled={busy || !pending || !canReview}
+          onClick={rejectRequest}
+        >
+          {busy ? "Rejecting..." : "Confirm rejection"}
+        </AdminButton>
+      </> : <>
+        <AdminButton tone="plain" onClick={onBack}>
+          Back to requests
+        </AdminButton>
+
+        {pending && (
+          <AdminButton
+            tone="plain"
+            disabled={!canReview}
+            onClick={() => {
+              setError("");
+              setConfirmReject(true);
+            }}
+          >
+            Reject request
+          </AdminButton>
+        )}
+
+        {(pending || (!demo && request.status === "Approved")) && (
+          <AdminButton
+            tone="primary"
+            disabled={!assessment || !canReview}
+            onClick={onGenerate}
+          >
+            {request.status === "Approved"
+              ? "Replace unused token"
+              : "Generate token"}
+          </AdminButton>
+        )}
+      </>}
+    </div>
   </section>;
-}
+} 
 
 function AdminDialogBody({dialog,classLabel,recordAssessment,examTitle,onCancel,onComplete,onGo,onExport,onCloseExam,onUnlock,onSendToken}) {
   const {name,student,value} = dialog;
@@ -1042,7 +4222,7 @@ function AdminDialogBody({dialog,classLabel,recordAssessment,examTitle,onCancel,
     case "Exemption token ready":
       return <><p>{value.detail}</p><output>{value.code}</output><div className="admin-buttons">
         <AdminButton tone="plain" onClick={async()=>{try{await navigator.clipboard.writeText(value.code);setCopyStatus("Copied");}catch{setCopyStatus("Select the code to copy it.");}}}>Copy code</AdminButton>
-        {name==="Exemption token ready" && value.data.studentKey && <AdminButton tone="primary"
+        {name==="Exemption token ready" && !value.data.serverToken && value.data.studentKey && <AdminButton tone="primary"
           onClick={()=>{if(!onSendToken(value.code,value.data))setCopyStatus("This token is no longer available to send.");}}>Send &amp; notify student</AdminButton>}
         <AdminButton tone="plain" onClick={onCancel}>Done</AdminButton>
       </div><small role="status">{copyStatus}</small></>;

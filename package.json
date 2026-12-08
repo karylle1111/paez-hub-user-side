@@ -1,0 +1,10 @@
+﻿{
+  "name": "paez-hub-user-side",
+  "private": true,
+  "scripts": {
+    "start": "node dev.cjs"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}
