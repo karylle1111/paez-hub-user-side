@@ -78,36 +78,36 @@ const contentTypes = {
   ".webmanifest": "application/manifest+json",
 };
 const files = ["/", "/index.html", "/app.js", "/tailwind.css", "/manifest.webmanifest", "/vendor/react.js", "/vendor/react-dom.js",
-  ...fs.readdirSync(path.join(root,"assets")).filter(name=>/^[a-zA-Z0-9_.-]+$/.test(name)).map(name=>"/assets/"+name)];
+  ...fs.readdirSync(path.join(root, "assets")).filter(name => /^[a-zA-Z0-9_.-]+$/.test(name)).map(name => "/assets/" + name)];
 const clients = new Set();
 const classCodes = new Set();
 const accessCodeExpirations = new Map();
 
-function generatePreviewCode({kind,subject,grade,end,reserved}) {
-  if(kind==="invite")return "PAEZ-"+randomUUID().replaceAll("-","").slice(0,16).toUpperCase();
-  if(kind==="class") {
-    if(typeof subject!=="string" || !subject.trim() || !["Grade 11","Grade 12"].includes(grade))return null;
-    const prefix=subject.normalize("NFD").toUpperCase().replace(/[^A-Z]/g,"").slice(0,3).padEnd(3,"X")+grade.slice(-2)+"-";
-    const alphabet="ABCDEFGHJKMNPQRSTUVWXYZ23456789";
-    const size=alphabet.length;
-    const capacity=size**3;
-    const start=randomInt(capacity);
-    for(let offset=0;offset<capacity;offset++){
-      const number=(start+offset)%capacity;
-      const code=prefix+alphabet[Math.floor(number/size**2)]+alphabet[Math.floor(number/size)%size]+alphabet[number%size];
-      if(!classCodes.has(code)) {
+function generatePreviewCode({ kind, subject, grade, end, reserved }) {
+  if (kind === "invite") return "PAEZ-" + randomUUID().replaceAll("-", "").slice(0, 16).toUpperCase();
+  if (kind === "class") {
+    if (typeof subject !== "string" || !subject.trim() || !["Grade 11", "Grade 12"].includes(grade)) return null;
+    const prefix = subject.normalize("NFD").toUpperCase().replace(/[^A-Z]/g, "").slice(0, 3).padEnd(3, "X") + grade.slice(-2) + "-";
+    const alphabet = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+    const size = alphabet.length;
+    const capacity = size ** 3;
+    const start = randomInt(capacity);
+    for (let offset = 0; offset < capacity; offset++) {
+      const number = (start + offset) % capacity;
+      const code = prefix + alphabet[Math.floor(number / size ** 2)] + alphabet[Math.floor(number / size) % size] + alphabet[number % size];
+      if (!classCodes.has(code)) {
         classCodes.add(code);
         return code;
       }
     }
   }
-  if(["pin","makeup"].includes(kind) && Number.isFinite(end) && end>Date.now()) {
-    const now=Date.now();
-    const start=randomInt(10000);
-    for(let offset=0;offset<10000;offset++){
-      const code=String((start+offset)%10000).padStart(4,"0");
-      if(code!==reserved && (accessCodeExpirations.get(code) || 0)<=now) {
-        accessCodeExpirations.set(code,end);
+  if (["pin", "makeup"].includes(kind) && Number.isFinite(end) && end > Date.now()) {
+    const now = Date.now();
+    const start = randomInt(10000);
+    for (let offset = 0; offset < 10000; offset++) {
+      const code = String((start + offset) % 10000).padStart(4, "0");
+      if (code !== reserved && (accessCodeExpirations.get(code) || 0) <= now) {
+        accessCodeExpirations.set(code, end);
         return code;
       }
     }
@@ -115,28 +115,29 @@ function generatePreviewCode({kind,subject,grade,end,reserved}) {
   return null;
 }
 
-async function sendPreviewCode(request,response) {
-  if(request.method!=="POST" || request.headers["content-type"]!=="application/json") {
-    response.writeHead(405,{Allow:"POST"}).end();
+async function sendPreviewCode(request, response) {
+  if (request.method !== "POST" || request.headers["content-type"] !== "application/json") {
+    response.writeHead(405, { Allow: "POST" }).end();
     return;
   }
   try {
     request.setEncoding("utf8");
-    let body="";
-    for await(const chunk of request) {
-      body+=chunk;
-      if(body.length>4096) {
+    let body = "";
+    for await (const chunk of request) {
+      body += chunk;
+      if (body.length > 4096) {
         response.writeHead(413).end();
         return;
       }
     }
-    const code=generatePreviewCode(JSON.parse(body));
-    response.writeHead(code ? 200 : 422,{"Content-Type":"application/json","Cache-Control":"no-store"})
-      .end(JSON.stringify({code}));
+    const code = generatePreviewCode(JSON.parse(body));
+    response.writeHead(code ? 200 : 422, { "Content-Type": "application/json", "Cache-Control": "no-store" })
+      .end(JSON.stringify({ code }));
   } catch {
     response.writeHead(400).end();
   }
 }
+
 let bundle;
 let compileError;
 function rebuild() {
@@ -149,6 +150,7 @@ function rebuild() {
     console.error(compileError);
   }
 }
+
 let css;
 let cssError;
 async function rebuildStyles() {
@@ -292,8 +294,8 @@ const server = http.createServer((request, response) => {
     request.pipe(backendRequest);
     return;
   }
-  if(pathname==="/api/preview/codes") {
-    void sendPreviewCode(request,response);
+  if (pathname === "/api/preview/codes") {
+    void sendPreviewCode(request, response);
     return;
   }
   if (pathname === "/changes") {
@@ -325,21 +327,21 @@ const server = http.createServer((request, response) => {
     return;
   }
   if (pathname === "/service-worker.js") {
-    if(withTestAccounts) {
+    if (withTestAccounts) {
       response.writeHead(404).end("Offline installation is unavailable in the test-account preview.");
       return;
     }
-    if(!bundle || !css || compileError || cssError) {
+    if (!bundle || !css || compileError || cssError) {
       response.writeHead(503).end("PAEZ Hub build unavailable.");
       return;
     }
-    const worker=read("service-worker.js");
-    const version=createHash("sha256").update(bundle).update(css).update(worker);
-    for(const file of files.filter(file=>file!=="/" && file!=="/app.js" && file!=="/tailwind.css")) {
-      version.update(fs.readFileSync(path.join(root,file.slice(1))));
+    const worker = read("service-worker.js");
+    const version = createHash("sha256").update(bundle).update(css).update(worker);
+    for (const file of files.filter(file => file !== "/" && file !== "/app.js" && file !== "/tailwind.css")) {
+      version.update(fs.readFileSync(path.join(root, file.slice(1))));
     }
-    response.writeHead(200,{"Content-Type":contentTypes[".js"],"Cache-Control":"no-cache"});
-    response.end("const buildVersion = "+JSON.stringify(version.digest("hex"))+";\nconst appFiles = "+JSON.stringify(files)+";\n"+worker);
+    response.writeHead(200, { "Content-Type": contentTypes[".js"], "Cache-Control": "no-cache" });
+    response.end("const buildVersion = " + JSON.stringify(version.digest("hex")) + ";\nconst appFiles = " + JSON.stringify(files) + ";\n" + worker);
     return;
   }
   const file = pathname === "/" || pathname === "/index.html"
@@ -360,12 +362,14 @@ const server = http.createServer((request, response) => {
     }).end(bytes);
   });
 });
+
 server.on("error", error => {
   console.error(error.code === "EADDRINUSE"
     ? "Port " + port + " is busy. Stop the other server or set PORT before trying again."
     : error.message);
   process.exit(1);
 });
+
 rebuild();
 rebuildStyles().then(() => {
   server.listen(port, "0.0.0.0", () => console.log("Listening on http://0.0.0.0:" + port));
