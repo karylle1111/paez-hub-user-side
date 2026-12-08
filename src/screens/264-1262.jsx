@@ -1,4 +1,3 @@
-const imgGroup17 = "./assets/20e9949a-0204-4c32-80df-5a99fe5cf210.svg";
 const imgChevronLeft = "./assets/fe635427-2bcd-484d-a8ac-fe226c01b47a.svg";
 const imgCheck = "./assets/98b5d4d4-ae80-4f09-a9fc-04a1db582ec0.svg";
 const imgCircleCheck = "./assets/5fc695f9-0e0b-4ac7-bce6-1699b5924f4c.svg";
@@ -19,15 +18,7 @@ export default function StudentAccountCreatedPolished() {
           </p>
         </div>
         <div className="screen-264-1262-dark-simplified-w-bg" data-node-id="264:1267" data-name="dark simplified w/ bg">
-          <div aria-hidden className="screen-264-1262-div" />
-          <div className="screen-264-1262-emerald-surface" data-node-id="264:1268" data-name="Emerald surface">
-            <div aria-hidden className="screen-264-1262-div-2" />
-            <div className="screen-264-1262-div-3" />
-          </div>
-          <div className="screen-264-1262-div-4" data-node-id="264:1269">
-            <img alt="" className="screen-264-1262-img" src={imgGroup17} />
-          </div>
-          <div className="screen-264-1262-div-5" />
+          <SystemLogo alt=""/>
         </div>
       </div>
       <div className="screen-264-1262-page-content" data-node-id="264:1277" data-name="Page content">

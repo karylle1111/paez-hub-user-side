@@ -2723,33 +2723,6 @@ function MaterialViewer({file,defaultOpen=false,alwaysOpen=false,showFilename=fa
     {(alwaysOpen || open) && url && <iframe className="student-material-viewer" title={file.name} src={url+"#toolbar=0"}/>}
   </div>;
 }
-const demoReading = {
-  "Network Fundamentals":["A network connects devices so they can exchange information.","Switches forward frames within a network. Routers forward packets between networks."],
-  "OSI Model Quick Guide":["The layers are Physical, Data Link, Network, Transport, Session, Presentation,","and Application. The Network layer handles logical addressing and routing."],
-  "Functions and Their Graphs":["A function assigns each input exactly one output.","For f[x] = 2x + 3, f[4] = 11. What is f[0]?"],
-  "Trigonometric Identities Guide":["The Pythagorean identity is sin^2 x + cos^2 x = 1.","Divide both sides by cos^2 x to derive the secant identity."],
-  "Conic Sections Practice":["Identify the curve described by [x - 2]^2 + [y + 3]^2 = 16.","Find its center and radius."]
-};
-function demoHandout(title) {
-  const stream="BT /F1 20 Tf 54 735 Td ("+title+") Tj /F1 12 Tf 0 -28 Td (PAEZ Hub demo workspace) Tj "+
-    demoReading[title].map(line=>"0 -23 Td ("+line+") Tj").join(" ")+" ET\n";
-  const objects=[
-    "<< /Type /Catalog /Pages 2 0 R >>",
-    "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
-    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>",
-    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
-    "<< /Length "+stream.length+" >>\nstream\n"+stream+"endstream"
-  ];
-  let pdf="%PDF-1.4\n";
-  const offsets=objects.map((object,index)=>{
-    const offset=pdf.length;
-    pdf+=(index+1)+" 0 obj\n"+object+"\nendobj\n";
-    return String(offset).padStart(10,"0")+" 00000 n \n";
-  });
-  const xref=pdf.length;
-  pdf+="xref\n0 6\n0000000000 65535 f \n"+offsets.join("")+"trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n"+xref+"\n%%EOF\n";
-  return new File([pdf],title+".pdf",{type:"application/pdf"});
-}
 const postedDate = value=>new Intl.DateTimeFormat("en-PH",{dateStyle:"medium",timeZone:"Asia/Manila"}).format(value);
 function StudentHero({label,title,description,action,actionLabel}) {
   return <div className="student-hero-inner">
@@ -3073,11 +3046,11 @@ function SpecTable({headers,rows,empty}) {
   if(!rows.length)return typeof empty==="string" ? <p>{empty}</p> : empty;
   return <div className="admin-record-scroll" tabIndex={0} role="region" aria-label={headers.join(", ")}><table className="admin-table spec-table">
     <thead><tr>{headers.map(header=><th key={header} scope="col">{header}</th>)}</tr></thead>
-    <tbody>{rows.map(([key,...cells])=><tr key={key}>{cells.map((value,index)=>index===0 ? <th key={index} scope="row">{value}</th> : <td key={index}>{value}</td>)}</tr>)}</tbody>
+    <tbody>{rows.map(([key,...cells])=><tr key={key}>{cells.map((value,index)=>index===0 ? <th key={index} scope="row" data-label={headers[index]}>{value}</th> : <td key={index} data-label={headers[index]}>{value}</td>)}</tr>)}</tbody>
   </table></div>;
 }
 function SpecTabs({tabs,active,onChange}) {
-  return <div className="admin-tabs">{tabs.map(tab=><AdminButton key={tab} tone={active===tab ? "primary" : "soft"} aria-pressed={active===tab} onClick={()=>onChange(tab)}>{tab}</AdminButton>)}</div>;
+  return <div className="admin-tabs spec-tabs">{tabs.map(tab=><AdminButton key={tab} tone={active===tab ? "primary" : "soft"} aria-pressed={active===tab} onClick={()=>onChange(tab)}>{tab}</AdminButton>)}</div>;
 }
 function SpecDialog({open,onClose,title,children}) {
   const ref=React.useRef(null);
@@ -3943,6 +3916,7 @@ function SuperadminBackups({ demo = false }) {
         </AdminButton>
       </div>
 
+      <div className="portal-inset-surface portal-inset-content">
       <p>
         Includes the database, registered module PDFs,
         and exemption attachments.
@@ -4038,6 +4012,7 @@ function SuperadminBackups({ demo = false }) {
           </table>
         </div>
       )}
+      </div>
     </AdminCard>
   );
 }

@@ -49,7 +49,7 @@ function EdgeHubSnapshot({hub,sync,onSyncPending}) {
       <h2>{hub?.name || "Sync status"}</h2><p>{hub?.model || "No Hub hardware snapshot available"}</p>
       <p>{sync.lastSyncedAt ? timestamp(sync.lastSyncedAt)+" PHT" : "No completed sync in this preview"}</p>
     </div></section>
-    <AdminCard><h2>Last sync batch</h2>
+    <AdminCard><h2>Last sync batch</h2><div className="portal-inset-surface portal-inset-content">
       {sync.batch ? <>
         <p>{sync.batch.submissions} submissions, {sync.batch.auditLogs} audit logs, and {sync.batch.profiles} account updates</p>
         <p>{sync.batch.failed} failed in the last completed batch</p>
@@ -58,6 +58,7 @@ function EdgeHubSnapshot({hub,sync,onSyncPending}) {
       {localEdge && <><p>{sync.pending} records in the local preview queue</p>
         <AdminButton tone="primary" disabled={!sync.pending && !sync.failed} onClick={onSyncPending}>{sync.failed ? "Sync now and retry failures" : "Sync now"}</AdminButton>
       </>}
+      </div>
     </AdminCard>
   </>;
 }
@@ -1181,7 +1182,7 @@ function SuperadminProfile({sync,onNavigate,onRequestLogout,onInvite,onAccountSe
       <span className="admin-pill">Superadmin</span>
     </AdminCard>
     <div className="admin-grid portal-profile-panels">
-      <ProfileInformation profile={account?.profile} email={email} role="Superadmin" status={account ? "Active" : "Demo workspace"}
+      <ProfileInformation profile={account?.profile} email={email} role="Superadmin" status={account ? "Active" : undefined}
         uuid={account?.user_uuid} verified={account?.emailVerified} onVerification={()=>onAccountSettings("Email Verification")}/>
       <div className="admin-stack">
       <AdminCard className="portal-profile-support">
@@ -1390,7 +1391,7 @@ function SuperadminPortal({hub,sync,syncHistory,onSyncPending,onRequestLogout,on
   return <div className="admin-shell superadmin-shell">
     <nav className="admin-nav superadmin-nav" aria-label="Superadmin navigation">
       <button className="admin-mark" type="button" onClick={()=>navigate(superadminHome)} aria-label="System Overview">
-        <img src="/assets/paez-rail-mark.png" width="46" height="46" alt=""/>
+        <SystemLogo alt=""/>
       </button>
       <div className="admin-nav-primary">
         {superadminPrimary.map(([label,icon,[[destination]]],index)=><button type="button" key={label}

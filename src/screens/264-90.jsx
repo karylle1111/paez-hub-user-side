@@ -39,6 +39,9 @@ export default function SignupPagePolished() {
           </div>
         </div>
         <div className="screen-264-90-container" data-node-id="264:116" data-name="Container">
+          <span className="access-brand-mark access-school-seal">
+            <img src="/assets/paez-school-seal.jpg" alt="Timoteo Paez Integrated School"/>
+          </span>
           <div className="screen-264-90-signupform" data-node-id="264:117" data-name="SignupForm">
             <a className="screen-264-90-button" data-node-id="264:118" data-name="Button">
               <div className="screen-264-90-icon-transform" data-node-id="264:119" data-name="Icon:transform">

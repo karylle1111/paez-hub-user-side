@@ -1,11 +1,3 @@
-const demoClasses = [
-  ["IT","IT Core – Networking","Section A","NET-101",9],
-  ["GP","General Physics 1","Section A","PHYS-101",0],
-  ["GC","General Chemistry 1","Section B","CHEM-101",0],
-  ["BM","Business Mathematics","Section C","BMATH-101",0],
-].map((entry,index)=>[...entry,{grade:"Grade 11",strand:"Academic",
-  faculty:index===0 ? "Prof. Jaime Santos" : undefined,description:index===0 ? "Learn the basics of IP addressing and routing." : undefined,
-  createdAt:Date.now()}]);
 const demoClassStudents = [
   ["MA","Alcantara, Mark","Submitted","Submitted · 10:42 AM"],
   ["RB","Bautista, Rina","In progress","Question 14 of 20"],
@@ -117,16 +109,6 @@ function updateTabIntervals(events,hidden,time,outcome,id) {
   return [...events.slice(0,-1),{...last,endedAt:Math.max(last.hiddenAt,time),outcome}];
 }
 
-function demoTabActivity() {
-  const time=Date.now();
-  const student=demoClassStudents.find(person=>person.status==="Locked");
-  return {[student.number]:{[demoExamId]:[
-    {id:"demo-tab-1",hiddenAt:time-40000,endedAt:time-32000,outcome:"Visible again"},
-    {id:"demo-tab-2",hiddenAt:time-27000,endedAt:time-15000,outcome:"Visible again"},
-    {id:"demo-tab-3",hiddenAt:time-8000,endedAt:time-8000,outcome:"Attempt locked"}
-  ]}};
-}
-
 const tabEventTime = new Intl.DateTimeFormat("en-PH",{dateStyle:"medium",timeStyle:"medium",timeZone:"Asia/Manila"});
 function timeAway(milliseconds) {
   const seconds=Math.max(0,Math.floor(milliseconds/1000));
@@ -223,14 +205,17 @@ function NotificationBell({unread,current,onOpen}) {
     <AdminIcon name="Notifications"/>{unread>0 && <span className="notification-unread-dot" aria-hidden="true"/>}
   </button>;
 }
+function SystemLogo({className, alt = "PAEZHub", size = 56}) {
+  return <img className={className} src="/assets/paez-rail-mark.png" width={size} height={size} alt={alt}/>;
+}
 function WorkspaceHeader({portal,title,unread,current,onOpen,onHome,nodeProps}) {
-  const mark=<img src="/assets/paez-school-seal.jpg" alt="Timoteo Paez Integrated School"/>;
+  const mark = <SystemLogo size={52} alt={onHome ? "" : "PAEZHub"}/>;
   return React.createElement("header", {
     ...nodeProps,
     className:["admin-header","portal-header",nodeProps?.className].filter(Boolean).join(" ")
   },
-  onHome ? <button type="button" className="portal-header-seal" aria-label="Portal home" onClick={onHome}>{mark}</button> :
-    <span className="portal-header-seal">{mark}</span>,
+  onHome ? <button type="button" className="portal-header-mark" aria-label="Portal home" onClick={onHome}>{mark}</button> :
+    <span className="portal-header-mark">{mark}</span>,
   <div className="portal-header-identity"><p>{portal}</p><h1>{title}</h1></div>,
   <div className="admin-header-actions"><NotificationBell unread={unread} current={current} onOpen={onOpen}/></div>);
 }
@@ -1688,6 +1673,7 @@ function AdminClassManager({
             key={entry[5]?.id || entry[3]}
             className="admin-class"
           >
+            <div className="admin-class-inner portal-inset-surface">
             <span className="admin-avatar">{entry[0]}</span>
             <div>
               <small>
@@ -1727,6 +1713,7 @@ function AdminClassManager({
                   {view === "Deleted" ? "Restore" : "Delete"}
                 </AdminButton>
               </div>
+            </div>
             </div>
           </AdminCard>
         ))}
@@ -3159,10 +3146,10 @@ const canViewTabActivity=demo && tabAssessments.includes(monitorAssessment);
         <AdminCard className="admin-profile">
           <span className="admin-avatar" aria-hidden="true">{facultyName.split(/\s+/).slice(0,2).map(part=>part[0]).join("").toUpperCase() || "AD"}</span>
           <div><h2>{facultyName || "Admin account"}</h2>{email && <p>{email}</p>}</div>
-          <span className="admin-pill">{demo ? "Demo workspace" : account?.emailVerified ? "Verified" : "Pending verification"}</span>
+          <span className="admin-pill">{account?.emailVerified ? "Verified" : "Pending verification"}</span>
         </AdminCard>
         <div className="admin-grid portal-profile-panels">
-          <ProfileInformation profile={account?.profile} email={email} role="Admin" status={account ? "Active" : "Demo workspace"}
+          <ProfileInformation profile={account?.profile} email={email} role="Admin" status={account ? "Active" : undefined}
             uuid={account?.user_uuid} verified={account?.emailVerified} onVerification={()=>open("Email Verification")}/>
           <div className="admin-stack">
             <AdminCard className="portal-profile-support"><PortalPanelHeading label="System status" title="Offline & Sync"/>
@@ -3389,7 +3376,7 @@ const canViewTabActivity=demo && tabAssessments.includes(monitorAssessment);
 
   return <div className="admin-shell" data-admin-page={page}>
     <nav className="admin-nav" aria-label="Admin navigation">
-      <button type="button" className="admin-mark" onClick={()=>go("Home")} aria-label="Admin home"><img src="/assets/paez-rail-mark.png" alt=""/></button>
+      <button type="button" className="admin-mark" onClick={()=>go("Home")} aria-label="Admin home"><SystemLogo alt=""/></button>
       <div className="admin-nav-primary">{["Home","Classes","Records","Advisory Class"].map(nav)}</div>
       <div className="admin-nav-account">
         <button type="button" className="admin-nav-logout" aria-label="Sign out" aria-haspopup="dialog" onClick={onRequestLogout}>
